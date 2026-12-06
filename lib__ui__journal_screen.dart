@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
@@ -51,10 +54,20 @@ class JournalScreen extends StatelessWidget {
             ...entries.map(
               (e) => Card(
                 child: ListTile(
-                  leading: const Icon(
-                    Icons.spa_outlined,
-                    color: PotagerTheme.forest,
-                  ),
+                  leading: kIsWeb && e.photoPath?.startsWith('data:image/') == true
+                      ? ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: Image.memory(
+                            base64Decode(e.photoPath!.split(',').last),
+                            width: 48,
+                            height: 48,
+                            fit: BoxFit.cover,
+                          ),
+                        )
+                      : const Icon(
+                          Icons.spa_outlined,
+                          color: PotagerTheme.forest,
+                        ),
                   title: Text(e.title),
                   subtitle: Text(
                     '${formatDateFr(e.date)} · ${e.type}${e.body.isEmpty ? '' : '\n${e.body}'}',
@@ -150,7 +163,12 @@ class JournalScreen extends StatelessWidget {
                       source: ImageSource.gallery,
                       imageQuality: 75,
                     );
-                    if (picked != null) setD(() => path = picked.path);
+                    if (picked != null) {
+                      final selectedPhoto = kIsWeb
+                          ? 'data:image/jpeg;base64,${base64Encode(await picked.readAsBytes())}'
+                          : picked.path;
+                      setD(() => path = selectedPhoto);
+                    }
                   },
                   icon: const Icon(Icons.photo_camera_outlined),
                   label: Text(

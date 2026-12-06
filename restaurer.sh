@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Restaure les fichiers plats vers leurs chemins d’origine.
+# Restaure l’archive plate : les doubles tirets bas codent les séparateurs '/'.
 set -euo pipefail
 shopt -s nullglob
 for flat in *; do

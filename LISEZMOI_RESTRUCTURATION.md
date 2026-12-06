@@ -1,17 +1,39 @@
-# Restructuration de l’archive Potager
+# Potager — archive plate avec publication Web
 
-Cette archive ZIP est **plate** : tous ses fichiers sont à la racine, sans sous-dossier ni dossier racine `potager/`. Les noms plats codent leur chemin d’origine en remplaçant chaque `/` par `__`. Le dossier caché `.github/` est représenté par le préfixe `github__`.
+Cette archive contient le projet Flutter sous forme **plate** : chaque fichier se trouve à la racine du ZIP, sans dossier imbriqué. Les `/` de leur chemin projet sont remplacés par `__`. Le préfixe `github__` représente le répertoire caché `.github/`.
 
-## Correspondance des fichiers
+## Restaurer le projet
+
+1. Extraire tous les fichiers dans un dossier vide.
+2. Dans ce dossier, exécuter `bash restaurer.sh`.
+3. Ouvrir ce dossier comme projet Flutter (le `pubspec.yaml` doit se trouver à sa racine).
+
+Le script restaure les chemins dans `.github/workflows/` également. Il déplace les fichiers plats vers leur emplacement projet ; exécutez-le sur une extraction fraîche de l’archive.
+
+## Publier sur GitHub Pages
+
+1. Restaurer l’arborescence, puis pousser le projet sur la branche `main` du dépôt GitHub.
+2. Dans GitHub, ouvrir **Settings > Pages** et choisir **Source = GitHub Actions**.
+3. Le workflow `Build and deploy Flutter web to GitHub Pages` se lance à chaque push sur `main`. Il peut aussi être lancé manuellement via **Actions > Run workflow**.
+4. Après la fin du déploiement, le site utilisateur est normalement disponible à `https://stanirol.github.io/` lorsque le dépôt s’appelle `stanirol.github.io`. Pour un autre nom de dépôt, le workflow construit l’application avec le sous-chemin `/<nom-du-dépôt>/`.
+
+**Attention :** GitHub Pages sert l’application Flutter déployée à la place du README comme page publique. Le README reste dans le dépôt, mais n’est pas le site affiché.
+
+## Compatibilité Web / photos
+
+L’export JSON utilise des octets via `XFile` plutôt qu’un chemin de fichier temporaire, qui n’est pas disponible de manière portable dans un navigateur. Pour les photos du carnet, le navigateur conserve une représentation encodée des octets; sur mobile, l’application garde le chemin de fichier local existant.
+
+## Correspondance des fichiers plats
 
 | Nom plat | Chemin d’origine |
 |---|---|
-| `github__workflows__android.yml` | `.github/workflows/android.yml` |
 | `ORDRE_DE_COLLAGE.md` | `ORDRE_DE_COLLAGE.md` |
 | `README.md` | `README.md` |
 | `analysis_options.yaml` | `analysis_options.yaml` |
 | `backend__openapi.yaml` | `backend/openapi.yaml` |
 | `backend__schema.sql` | `backend/schema.sql` |
+| `github__workflows__android.yml` | `.github/workflows/android.yml` |
+| `github__workflows__web.yml` | `.github/workflows/web.yml` |
 | `lib__app.dart` | `lib/app.dart` |
 | `lib__core__formatters.dart` | `lib/core/formatters.dart` |
 | `lib__core__theme.dart` | `lib/core/theme.dart` |
@@ -45,11 +67,3 @@ Cette archive ZIP est **plate** : tous ses fichiers sont à la racine, sans sous
 | `test__export_delete_test.dart` | `test/export_delete_test.dart` |
 | `test__location_repository_test.dart` | `test/location_repository_test.dart` |
 | `test__reminder_planner_test.dart` | `test/reminder_planner_test.dart` |
-
-## Recréer l’arborescence sur GitHub
-
-Pour chaque fichier du projet, dans GitHub, choisir **Add file > Create new file**, saisir le **chemin d’origine complet** (colonne de droite) dans le champ du nom, puis coller le contenu du fichier plat correspondant (colonne de gauche). Répéter pour chaque entrée du tableau.
-
-Un script `restaurer.sh` est inclus pour restaurer automatiquement les chemins localement : exécuter `bash restaurer.sh` depuis le dossier où les fichiers plats ont été extraits.
-
-**Important :** les imports du code supposent l’arborescence d’origine. Il faut donc remettre chaque fichier à son chemin d’origine pour que le projet compile. Les imports Dart n’ont pas été modifiés.

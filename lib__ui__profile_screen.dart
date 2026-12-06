@@ -1,5 +1,7 @@
-import 'dart:io';
+import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 import 'package:provider/provider.dart';
@@ -223,11 +225,13 @@ class ProfileScreen extends StatelessWidget {
   Future<void> _export(BuildContext context) async {
     final data = context.read<AppState>().exportJson();
     try {
-      final path = '${Directory.systemTemp.path}/potager-export.json';
-      final file = File(path);
-      await file.writeAsString(data);
+      final bytes = Uint8List.fromList(utf8.encode(data));
       await Share.shareXFiles([
-        XFile(path),
+        XFile.fromData(
+          bytes,
+          mimeType: 'application/json',
+          name: 'potager-export.json',
+        ),
       ], text: 'Export de mes données Potager');
     } catch (_) {
       if (context.mounted)
