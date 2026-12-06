@@ -1,0 +1,43 @@
+openapi: 3.0.3
+info:
+  title: API Potager MVP
+  version: 1.0.0
+  description: Contrat à implémenter. Authentification Bearer à définir côté serveur.
+servers:
+  - url: https://api.example.invalid/v1
+paths:
+  /auth/register:
+    post:
+      summary: Créer un compte
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [email, password], properties: {email: {type: string, format: email}, password: {type: string, format: password}}}
+      responses: {'201': {description: Compte créé}, '400': {description: Requête invalide}}
+  /auth/login:
+    post:
+      summary: Ouvrir une session
+      responses: {'200': {description: Session créée}, '401': {description: Identifiants invalides}}
+  /gardens:
+    get: {summary: Lister les jardins, responses: {'200': {description: Jardins}}}
+    post: {summary: Créer un jardin, responses: {'201': {description: Jardin créé}}}
+  /gardens/{gardenId}:
+    parameters: [{name: gardenId, in: path, required: true, schema: {type: string, format: uuid}}]
+    put: {summary: Modifier un jardin, responses: {'200': {description: Jardin modifié}}}
+    delete: {summary: Supprimer un jardin, responses: {'204': {description: Jardin supprimé}}}
+  /gardens/{gardenId}/crops:
+    get: {summary: Lister les cultures, responses: {'200': {description: Cultures}}}
+    post: {summary: Ajouter une culture, responses: {'201': {description: Culture créée}}}
+  /gardens/{gardenId}/journal:
+    get: {summary: Lister le journal, responses: {'200': {description: Entrées de journal}}}
+    post: {summary: Ajouter une entrée, responses: {'201': {description: Entrée créée}}}
+  /weather/forecast:
+    get:
+      summary: Prévisions météo par commune
+      parameters: [{name: postalCode, in: query, required: true, schema: {type: string}}]
+      responses: {'200': {description: Prévisions avec horodatage et source}}
+  /account/export:
+    get: {summary: Exporter toutes les données du compte, responses: {'200': {description: Archive ou JSON exporté}}}
+  /account:
+    delete: {summary: Supprimer le compte et les données associées, responses: {'204': {description: Compte supprimé}}}
