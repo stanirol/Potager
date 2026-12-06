@@ -48,7 +48,7 @@ flutter run
 flutter test
 ```
 
-Pour générer Android/iOS, installez Flutter 3.x récent et les toolchains correspondantes. Flutter/Dart n’était pas disponible dans l’environnement de préparation de cette archive ; les commandes n’y ont donc pas été exécutées.
+Pour générer Android/iOS, installez Flutter 3.x récent et les toolchains correspondantes. Le code Dart a été reformaté avec Dart 3.14.2. Flutter n’était pas installé dans l’environnement de préparation : `flutter pub get`, `flutter analyze` et `flutter test` n’y ont pas été exécutés. Le workflow GitHub Actions fourni génère le squelette Android puis compile un APK debug.
 
 ## Permissions à déclarer avant publication
 
