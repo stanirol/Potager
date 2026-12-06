@@ -21,3 +21,15 @@ node --test tests.mjs
 ```
 
 Les scripts `calendar-core.js` et `profile-store.js` sont des modules sans dépendance DOM, chargés aussi dans le précache du service worker. Après toute modification hors ligne, le cache est incrémenté dans `sw.js`.
+
+
+### Méthode et sources des fenêtres
+Les fenêtres du calendrier sont des **repères indicatifs**, pas des dates certaines. Elles résultent d'un recoupement de calendriers horticoles publiés par Rustica (tableau général des semis, calendrier par climat et conseils sur les légumes du soleil), Gerbeaud (tableau des semis) et Truffaut (fiche courgette), ainsi que du calendrier de Potager Bio. Les mois sont des plages moyennes, simplifiées puis décalées selon les zones présentes dans l'application (océanique, continental, méditerranéen, montagnard). Les semis sous abri, semis directs et plantations sont séparés : notamment, les semis de tomate, aubergine et poivron sont sous abri ; les semis directs des cultures frileuses ne commencent pas avant le réchauffement printanier, et la courgette n'est pas proposée en pleine terre en mars. Les données ne sont pas une prescription agronomique exhaustive : altitude, exposition, type/température du sol, abris, variétés et météo de l'année peuvent décaler fortement les gestes. Vérifier les conditions locales et les indications du semencier.
+
+Sources consultées (pages consultées le 6 décembre 2026) :
+- Rustica, « Les périodes de semis et plantations au potager selon le climat » : https://www.rustica.fr/meteo-et-travaux-saison/principales-periodes-semis-plantations,9200.html
+- Rustica, « Tableau des semis de légumes au potager » : https://www.rustica.fr/meteo-et-travaux-saison/tableau-semis-legumes-potager,6764.html
+- Rustica, « Quand planter aubergines et poivrons selon votre climat ? » : https://www.rustica.fr/meteo-et-travaux-saison/quand-planter-legumes-soleil,8319.html
+- Gerbeaud, « Mémento des semis de légumes » : https://www.gerbeaud.com/jardin/fiches/legumes-semis-memento.php
+- Truffaut, « Courgette : variétés, plantation et culture » : https://www.truffaut.com/courgette-varietes-plantation-culture.html
+- Potager Bio, « Que semer ce mois-ci ? Le calendrier des semis du potager » : https://potager-bio.fr/outils/calendrier-semis

@@ -62,3 +62,29 @@ test('profil jardin : création, modification et suppression parmi plusieurs pro
 test('profil jardin : supprimer le dernier profil réinitialise proprement vers la création',()=>{const s={firstName:'Camille',onboarded:true,tab:'journal',preferences:{frost:false},activeGarden:'a',gardens:[{id:'a',name:'Balcon',crops:[{id:'c1'}],journal:[{id:'j1'}],reminders:[{id:'r1'}]}]};Profile.remove(s,'a');assert.deepEqual(s,{gardens:[],onboarded:false})});
 test('profil jardin : supprimer le profil actif réattribue le profil actif restant',()=>{const s={gardens:[{id:'a',name:'Balcon'},{id:'b',name:'Verger'},{id:'c',name:'Potager'}],activeGarden:'b'};Profile.remove(s,'b');assert.deepEqual(s.gardens.map(g=>g.id),['a','c']);assert.equal(s.activeGarden,'a')});
 test('profil jardin : export/import JSON préserve les jardins et rejette un format invalide',()=>{const sample={firstName:'Camille',onboarded:true,activeGarden:'a',gardens:[{id:'a',name:'Jardin',commune:'Nantes',postal:'44000',zone:'Océanique',exposure:'Plein soleil',surface:'18',soil:'Limoneux',notes:'Paillage',crops:[],journal:[]}]};const result=Profile.importJSON(Profile.exportJSON(sample));assert.deepEqual(result,sample);assert.throws(()=>Profile.importJSON('{"gardens":[]}'),/invalide/)});
+
+test('fenêtres de semis : les cultures frileuses ne sont jamais proposées en pleine terre avant avril en zones océanique et continentale',()=>{
+ const tender=['tomate','courgette','courge','potiron','concombre','aubergine','poivron','basilic','Haricot','maïs'];
+ for(const zone of ['Océanique','Continental']) for(let month=1;month<=3;month++){
+  const rows=Calendar.monthTasks(D.plants,zone,month).filter(t=>t.kind==='sow'&&t.method==='Pleine terre'&&tender.includes(t.plant.id));
+  assert.deepEqual(rows,[],`${zone}, mois ${month}: ${rows.map(t=>t.plant.name).join(', ')}`);
+ }
+});
+test('courgette : aucun semis direct en mars, semis direct à partir de mai au calendrier océanique',()=>{
+ assert.equal(Calendar.monthTasks(D.plants,'Méditerranéen',3).some(t=>t.plant.id==='courgette'&&t.kind==='sow'&&t.method==='Pleine terre'),false);
+ assert.equal(Calendar.monthTasks(D.plants,'Océanique',3).some(t=>t.plant.id==='courgette'&&t.kind==='sow'&&t.method==='Pleine terre'),false);
+ assert.equal(Calendar.monthTasks(D.plants,'Océanique',5).some(t=>t.plant.id==='courgette'&&t.kind==='sow'&&t.method==='Pleine terre'),true);
+});
+test('semis des cultures estivales : méthodes explicites et calendrier indicatif dans chaque zone',()=>{
+ for(const zone of ['Océanique','Continental','Méditerranéen','Montagnard']){
+  for(const id of ['tomate','aubergine','poivron']){
+   const sow=Array.from({length:12},(_,i)=>Calendar.monthTasks(D.plants,zone,i+1)).flat().filter(t=>t.plant.id===id&&t.kind==='sow');
+   assert.ok(sow.length>0);assert.ok(sow.every(t=>t.method==='Sous abri'&&t.indicative));
+  }
+  const courgette=Array.from({length:12},(_,i)=>Calendar.monthTasks(D.plants,zone,i+1)).flat().filter(t=>t.plant.id==='courgette'&&t.kind==='sow');
+  assert.ok(courgette.some(t=>t.method==='Sous abri'));assert.ok(courgette.some(t=>t.method==='Pleine terre'));
+ }
+});
+test('carotte : semis pleine terre de mars à juillet en zone océanique',()=>{
+ for(let month=1;month<=12;month++)assert.equal(Calendar.monthTasks(D.plants,'Océanique',month).some(t=>t.plant.id==='carotte'&&t.kind==='sow'&&t.method==='Pleine terre'),month>=3&&month<=7);
+});

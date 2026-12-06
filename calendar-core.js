@@ -2,7 +2,13 @@
 (function(root){
   const offset=zone=>({'Océanique':0,'Océanique dégradé':0,'Continental':1,'Méditerranéen':-1,'Montagnard':2})[zone]??0;
   const monthFor=(month,zone)=>((month-1+offset(zone)+12)%12)+1;
-  const scheduled=(plants,zone,month)=>plants.flatMap(plant=>Object.entries(plant.months||{}).flatMap(([kind,months])=>(months||[]).filter(m=>monthFor(m,zone)===month).map(m=>({plant,kind,month:m,displayMonth:month,method:kind==='sow'?((m<=3||((plant.id==='tomate'||plant.id==='poivron'||plant.id==='aubergine'||plant.id==='basilic')&&m===4))?'Sous abri':'Pleine terre'):null,indicative:true}))));
+  const scheduled=(plants,zone,month)=>plants.flatMap(plant=>{
+    const sow=[...(plant.sowShelter||[]).map(m=>({m,method:'Sous abri'})),...(plant.sowGround||[]).map(m=>({m,method:'Pleine terre'}))]
+      .filter(x=>monthFor(x.m,zone)===month).map(x=>({plant,kind:'sow',month:x.m,displayMonth:month,method:x.method,indicative:true}));
+    const other=Object.entries(plant.months||{}).filter(([kind])=>kind!=='sow').flatMap(([kind,months])=>(months||[])
+      .filter(m=>monthFor(m,zone)===month).map(m=>({plant,kind,month:m,displayMonth:month,method:null,indicative:true})));
+    return [...sow,...other];
+  });
   const sectionOrder=[
     {id:'sow-shelter',label:'Semis sous abri',match:t=>t.kind==='sow'&&t.method==='Sous abri'},
     {id:'sow-ground',label:'Semis en pleine terre',match:t=>t.kind==='sow'&&t.method!=='Sous abri'},
