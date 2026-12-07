@@ -34,9 +34,9 @@ Sources consultées (pages consultées le 6 décembre 2026) :
 - Truffaut, « Courgette : variétés, plantation et culture » : https://www.truffaut.com/courgette-varietes-plantation-culture.html
 - Potager Bio, « Que semer ce mois-ci ? Le calendrier des semis du potager » : https://potager-bio.fr/outils/calendrier-semis
 
-## Plan du jardin (v1.1.0)
+## Plan du jardin (v1.1.1)
 
-Depuis **Mon jardin**, ouvrez **Plan du jardin**. Les plans (créer, renommer, dupliquer, supprimer avec confirmation) sont rattachés au jardin concerné. Dessinez un terrain rectangulaire en mètres, ajoutez des bacs, parcelles, allées ou zones de culture, puis déplacez-les et redimensionnez-les au doigt ou à la souris. Le pas de grille est de 10 cm ; utilisez le curseur pour zoomer.
+Depuis **Mon jardin**, ouvrez **Plan du jardin**. Les plans (créer, renommer, dupliquer, supprimer avec confirmation) sont rattachés au jardin concerné. Dessinez un terrain rectangulaire en mètres, puis ajoutez des bacs, parcelles, allées ou zones de culture avec le formulaire. Le type « Bac » est présélectionné ; les valeurs sont normalisées (accents et casse), et le formulaire valide les dimensions/couleur avec un message explicite. Déplacez les espaces et redimensionnez-les au doigt ou à la souris. Le pas de grille est de 10 cm ; utilisez le curseur pour zoomer.
 
 Dans un bac, une parcelle ou une zone, « Planter » génère une grille de plants à partir des espacements recommandés (valeurs indicatives) du catalogue. La fiche d’un espace permet d’ajouter manuellement un plant à une position donnée et la légende permet de retirer les plants individuellement. Les cercles représentent les espacements ; orange signale un chevauchement. Les fiches plante rappellent les mois de semis sous abri, de semis en pleine terre et de récolte comme **repère indicatif**.
 

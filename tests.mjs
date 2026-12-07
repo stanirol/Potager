@@ -92,6 +92,25 @@ test('carotte : semis pleine terre de mars à juillet en zone océanique',()=>{
 // Plan du jardin : logique géométrique, sérialisation et intégration import/export.
 const GardenPlanCore = require('./garden-plan-core.js');
 const GardenPlans = require('./garden-plans.js');
+test('plan : création des quatre types via les valeurs de formulaire DOM avec valeur par défaut et validation lisible', () => {
+  const types=[['bac','bac'],['parcelle','parcelle'],['allée','allée'],['zone de culture','zone de culture']];
+  for(const [domValue,expected] of types){
+    const values={type:domValue,name:`Espace ${expected}`,width:'1.5',length:'2',color:'#82a879'};
+    const form={elements:{namedItem(name){return {value:values[name]}}}};
+    const result=GardenPlanCore.createElementFromForm(form,{id:`id-${expected}`,width:6,length:8});
+    assert.equal(result.ok,true,`type DOM ${domValue}`);
+    assert.equal(result.value.type,expected);
+    assert.equal(result.value.name,`Espace ${expected}`);
+    assert.equal(result.value.id,`id-${expected}`);assert.deepEqual(result.value.plants,[]);
+  }
+  for(const value of ['Allée','allee','zone_culture','zone-culture'])assert.ok(GardenPlanCore.readElementForm({elements:{namedItem(n){return {value:{type:value,name:'Essai',width:'1',length:'2',color:'#82a879'}[n]}}}}).ok);
+  const defaultType=GardenPlanCore.readElementForm({elements:{namedItem(n){return {value:{name:'Sans type',width:'1',length:'2',color:'#82a879'}[n]}}}});
+  assert.equal(defaultType.value.type,'bac');
+  const unknown=GardenPlanCore.readElementForm({elements:{namedItem(n){return {value:{type:'inconnu',width:'1',length:'2',color:'#82a879'}[n]}}}});
+  assert.equal(unknown.ok,false);assert.match(unknown.error,/Type inconnu.*bac, parcelle, allée ou zone de culture/);
+  const invalid=GardenPlanCore.readElementForm({elements:{namedItem(n){return {value:{type:'bac',width:'0',length:'2',color:'#82a879'}[n]}}}});
+  assert.equal(invalid.ok,false);assert.match(invalid.error,/Dimensions invalides/);
+});
 test('plan : remplissage en grille respecte l’espacement recommandé', () => {
   const plants = GardenPlanCore.fillGrid(1, 1, 'laitue');
   assert.ok(plants.length > 1);
