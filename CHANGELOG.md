@@ -1,4 +1,4 @@
 # Changelog
 
-- **v1.0.0 — 7 décembre 2026 :** état actuel de l’application, figé sans modification du code applicatif. Le service worker conserve son cache existant `potager-static-v7`.
-- **v1.1.0 — prévue :** plan du jardin.
+- **v1.1.0 — 7 décembre 2026 :** ajout du Plan du jardin : plans multiples rattachés au jardin actif, dessin SVG à l’échelle, bacs/parcelles/allées/zones, déplacer/redimensionner, grille de 10 cm, espacements indicatifs, plantations en grille et ajout/retrait manuel, légende et repères de calendrier. Plans inclus dans l’import/export JSON sans changer l’ancien format. Cache service worker v8.
+- **v1.0.0 — 7 décembre 2026 :** profils/jardins multiples, calendrier mensuel et hebdomadaire, suppression, import/export JSON.

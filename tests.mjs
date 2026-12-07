@@ -88,3 +88,37 @@ test('semis des cultures estivales : méthodes explicites et calendrier indicati
 test('carotte : semis pleine terre de mars à juillet en zone océanique',()=>{
  for(let month=1;month<=12;month++)assert.equal(Calendar.monthTasks(D.plants,'Océanique',month).some(t=>t.plant.id==='carotte'&&t.kind==='sow'&&t.method==='Pleine terre'),month>=3&&month<=7);
 });
+
+// Plan du jardin : logique géométrique, sérialisation et intégration import/export.
+const GardenPlanCore = require('./garden-plan-core.js');
+const GardenPlans = require('./garden-plans.js');
+test('plan : remplissage en grille respecte l’espacement recommandé', () => {
+  const plants = GardenPlanCore.fillGrid(1, 1, 'laitue');
+  assert.ok(plants.length > 1);
+  assert.ok(Math.abs(plants[1].x - plants[0].x - .3) < .001);
+  assert.ok(plants.every(p => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1));
+});
+test('plan : détection de chevauchement des cercles d’espacement', () => {
+  assert.equal(GardenPlanCore.overlaps([{x:0,y:0,plantId:'tomate'}], 'tomate', .2, 0), true);
+  assert.equal(GardenPlanCore.overlaps([{x:0,y:0,plantId:'tomate'}], 'tomate', .6, 0), false);
+});
+test('plan : aimantation par incréments de 10 cm', () => {
+  assert.equal(GardenPlanCore.snap(1.26), 1.3);
+  assert.equal(GardenPlanCore.snap(.04), 0);
+});
+test('plan : sérialisation vérifiée', () => {
+  const plan = {id:'p1',name:'Potager',width:6,length:8,elements:[]};
+  assert.deepEqual(GardenPlanCore.deserialize(GardenPlanCore.serialize(plan)), plan);
+  assert.throws(() => GardenPlanCore.deserialize('[]'));
+});
+test('plan : export/import embarque le bloc de plans, ancien format préservé', () => {
+  const memory = {value:null,getItem(){return this.value},setItem(k,v){this.value=v},removeItem(){this.value=null}};
+  const state = {onboarded:true,activeGarden:'g1',gardens:[{id:'g1',name:'Mon jardin',crops:[],journal:[]}]};
+  const plans = {g1:[{id:'p1',name:'Plan',width:4,length:5,elements:[]}]};
+  GardenPlans.save(plans,memory);
+  const json = GardenPlans.exported(state,memory), roundtrip = GardenPlans.imported(json);
+  assert.deepEqual(roundtrip.plans,plans);
+  assert.equal(roundtrip.state.gardens[0].name,'Mon jardin');
+  const old = JSON.stringify(state);
+  assert.deepEqual(GardenPlans.imported(old).plans,{});
+});
