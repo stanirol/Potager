@@ -1,64 +1,1120 @@
-(()=>{'use strict';
-const D=PotagerData, KEY='potager-v1', app=document.querySelector('#app');
-const tabs=[['garden','Mon jardin','⌂'],['calendar','Calendrier','▦'],['advice','Conseils','✳'],['journal','Journal','▤'],['profile','Profil','◉']];
-const kinds={sow:'Semis',plant:'Plantation',care:'Entretien',harvest:'Récolte'};
-let state=load(), query='', locationTimer=null, catalogLoading=null, locationRequest=0, selectedMonth=new Date().getMonth()+1, journalType='Observation', notice='', calendarMode='month', selectedWeek=null;
-if(!Array.isArray(state.gardens))state.gardens=[];
-if(state.gardens.length&&!state.activeGarden)state.activeGarden=state.gardens[0].id;
-function normalizeState(){state.gardens.forEach(g=>{g.crops=g.crops||[];g.journal=g.journal||[];g.name=g.name||'Mon jardin';g.exposure=g.exposure||'';g.surface=g.surface??'';g.soil=g.soil||'';g.notes=g.notes||''});}
-normalizeState();
-function load(){try{return JSON.parse(localStorage.getItem(KEY))||{}}catch{return {}}}
-function notify(message){notice=message;let node=app.querySelector('[data-app-message]');if(!node){node=document.createElement('div');node.className='app-message';node.setAttribute('role','status');node.setAttribute('aria-live','polite');node.dataset.appMessage='';app.prepend(node)}node.textContent=message}
-function messageBanner(){return notice?`<div class="app-message" data-app-message role="status" aria-live="polite">${esc(notice)}</div>`:''}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(state));return true}catch(e){notify('Le stockage local est plein ou indisponible. Exportez vos données et retirez des photos avant de continuer.');return false}}
-function esc(s=''){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function id(){return Math.random().toString(36).slice(2,10)}
-function active(){return state.gardens?.find(g=>g.id===state.activeGarden)||state.gardens?.[0]}
-function fmt(date){return new Intl.DateTimeFormat('fr-FR',{day:'numeric',month:'long'}).format(date)}
-function pill(text){return `<span class="pill">${esc(text)}</span>`}
-function zoneOptions(selected=''){return ['Océanique','Continental','Méditerranéen','Montagnard'].map(z=>`<option value="${z}" ${selected===z?'selected':''}>${z}</option>`).join('')}
-function locationFields(id='location'){return `<div class="location-suggestions" data-location-suggestions="${id}"></div>`}
-function locationMessage(id='location-message'){return `<p class="location-message" data-location-message="${id}" aria-live="polite"></p>`}
-function render(){if(!state.onboarded){onboarding();return}const g=active();if(!g){state.onboarded=false;onboarding();return}app.innerHTML=`${messageBanner()}<div class="shell"><header class="top"><div class="brand"><span class="brand-mark">✳</span><div><small>LE CARNET DU JARDIN</small><strong>Potager<span>.</span></strong></div></div><button class="garden-switch" data-action="switch" aria-label="Changer de jardin">${esc(g.name)} <b>⌄</b></button></header><section class="content" id="content">${view()}</section><nav class="bottom" aria-label="Navigation principale">${tabs.map(([key,label,icon])=>`<button class="tab ${state.tab===key?'active':''}" data-tab="${key}" aria-label="${label}"><span class="tab-icon">${icon}</span><span>${label}</span></button>`).join('')}</nav></div>`;}
-function onboarding(){app.innerHTML=`${messageBanner()}<div class="welcome"><div class="welcome-art"><div class="sun"></div><span class="sprig sprig-a">✳</span><span class="sprig sprig-b">❋</span><span class="sprig sprig-c">♧</span><span class="art-label">PETIT À PETIT,<br>LE JARDIN PREND VIE</span></div><div class="welcome-copy"><div class="brand"><span class="brand-mark">✳</span><div><small>UN CARNET POUR CULTIVER</small><strong>Potager<span>.</span></strong></div></div><h1>Le plaisir de<br>faire pousser.</h1><p>Des repères doux pour votre jardin, au rythme des saisons.</p><form id="onboard" class="form"><label>Votre prénom <em>facultatif</em><input name="firstName" placeholder="Ex. Camille" autocomplete="given-name"></label><label>Nom du jardin<input name="gardenName" placeholder="Ex. Le jardin du balcon" required value="Mon jardin"></label><label>Commune ou code postal <em>facultatif</em><input name="location" placeholder="Ex. Nantes ou 44000" autocomplete="off">${locationFields('onboard-location')}</label><label>Zone climatique <em>facultatif · à choisir manuellement si besoin</em><select name="zone"><option value="">Choisir une zone (facultatif)</option>${zoneOptions()}</select></label>${locationMessage('onboard-location')}<p class="hint">Vous pouvez créer votre jardin sans localisation. Pour un code postal absent du catalogue, choisissez une zone ; une estimation par département peut être proposée à titre indicatif.</p><button class="btn primary wide" type="submit">Créer mon jardin <span>→</span></button></form><p class="privacy-note">Aucun compte. Vos notes restent privées et locales.</p></div></div>`}
-function view(){switch(state.tab||'garden'){case 'calendar':return calendarView();case 'advice':return adviceView();case 'journal':return journalView();case 'profile':return profileView();default:return gardenView()}}
-function gardenView(){const g=active(), snap=WeatherProvider.getSnapshot(g.postal), alerts=D.alerts(snap), tasks=D.tasksFor(g,new Date().getMonth()+1);return `<div class="page-head"><div><span class="eyebrow">${esc(g.commune||g.postal||'Votre coin de verdure')} · ${esc(g.zone||'Zone à préciser')}</span><h1>Bonjour${state.firstName?`, ${esc(state.firstName)}`:''} <span class="hello">☀</span></h1><p>Un petit tour au jardin, ça vous dit&nbsp;?</p></div><div class="season-orb"><span>${new Date().getDate()}</span><small>${D.monthNames[new Date().getMonth()].slice(0,3)}</small></div></div><div class="weather-note"><div class="weather-icon">☁</div><div><strong>${WeatherProvider.label}</strong><p>Repères météo simulés, générés de façon déterministe · actualisés ${fmt(new Date(snap.updatedAt))}</p></div><span class="info-dot" title="Ce ne sont pas des prévisions réelles.">i</span></div>${alerts.length?`<div class="alert-stack">${alerts.map(a=>`<article class="alert ${a.type}"><span>${a.type==='gel'?'❄':'☼'}</span><div><strong>${a.type==='gel'?'Petit coup de frais':'Journée très chaude'} · ${fmt(a.date)}</strong><p>${a.value} °C ${a.type==='gel'?'minimum':'maximum'} indicatif. ${a.why} Pensez à observer vos plantes, sans urgence.</p></div></article>`).join('')}</div>`:`<div class="calm-card"><span>☼</span><div><strong>Le jardin suit son cours</strong><p>Aucune alerte de démonstration aujourd’hui.</p></div></div>`}<div class="section-row"><div><span class="eyebrow">AUJOURD’HUI · INDICATIF</span><h2>À faire au jardin</h2></div><button class="text-action" data-tab="calendar">Tout voir →</button></div>${tasks.length?`<div class="task-list">${tasks.slice(0,5).map(t=>`<div class="task"><span class="task-check">○</span><div><strong>${kinds[t.kind]}${t.method?' · '+t.method:''} · ${esc(t.plant.name)}</strong><small>Fenêtre indicative · ${D.monthNames[t.month-1]}</small></div><span class="task-leaf">↗</span></div>`).join('')}</div>`:`<div class="empty-card"><div class="empty-icon">♧</div><div><strong>Votre saison commence ici</strong><p>Ajoutez une culture pour découvrir ses périodes de semis et de récolte.</p><button class="btn secondary" data-action="add-crop">+ Ajouter une culture</button></div></div>`}<div class="garden-plan-entry"><div><span class="eyebrow">DESSINER VOTRE ESPACE</span><strong>Visualisez vos parcelles et plantations</strong></div><button class="btn secondary" data-action="garden-plan">Plan du jardin →</button></div><div class="section-row"><div><span class="eyebrow">VOTRE PETIT MONDE</span><h2>Dans le jardin</h2></div><button class="round-add" data-action="add-crop" aria-label="Ajouter une culture">+</button></div>${g.crops?.length?`<div class="crop-grid">${g.crops.map(c=>{const p=D.plants.find(p=>p.id===c.plantId);return p?`<article class="crop-card"><span class="crop-symbol">${symbol(p.category)}</span><strong>${esc(p.name)}</strong><small>${esc(p.category)}</small><button data-action="remove-crop" data-id="${c.id}" aria-label="Retirer ${esc(p.name)}">×</button></article>`:''}).join('')}</div>`:`<div class="microcopy">Vos cultures apparaîtront ici.</div>`}<p class="footnote">Les périodes et alertes sont des repères indicatifs, jamais des certitudes.</p>`}
-function symbol(c){return ({'Légume':'◉','Fruit':'●','Aromatique':'❋','Fleur utile':'✿'})[c]||'♧'}
-function calendarTaskSections(tasks){return PotagerCalendar.groupTasks(tasks).map(group=>`<section class="calendar-task-section" aria-labelledby="calendar-group-${group.id}"><div class="calendar-section-heading"><h3 id="calendar-group-${group.id}">${group.label}</h3><span class="calendar-section-count">${group.tasks.length}</span></div><div class="calendar-tasks">${group.tasks.map(t=>`<div class="calendar-task"><span class="kind-dot ${t.kind}">${symbol(t.plant.category)}</span><div><strong>${kinds[t.kind]}${t.method?' · '+t.method:''} · ${esc(t.plant.name)}</strong><p>${esc(t.plant.description)} · repère indicatif</p></div><button class="mini-action" data-action="journal-prefill" data-name="${esc(t.plant.name)}">Noter</button></div>`).join('')}</div></section>`).join('')}
-function calendarView(){let g=active(), crops=g.crops||[];let all=D.plants.filter(p=>!query||p.name.toLowerCase().includes(query.toLowerCase())||p.category.toLowerCase().includes(query.toLowerCase()));const now=new Date(),iso=PotagerCalendar.isoWeek(now);const monthTasks=PotagerCalendar.monthTasks(D.plants,g.zone,selectedMonth);const week=calendarMode==='week'?(selectedWeek||iso.week):0;const tasks=calendarMode==='week'?PotagerCalendar.weekTasks(D.plants,g.zone,iso.year,week):monthTasks;const taskList=calendarTaskSections(tasks);return `<div class="page-head compact"><div><span class="eyebrow">LES SAISONS DU POTAGER</span><h1>Calendrier</h1><p>Repères indicatifs, jamais certains · jardinage bio.</p></div><div class="calendar-mark">✳</div></div><div class="calendar-modes"><button class="btn ${calendarMode==='month'?'primary':'secondary'}" data-calendar-mode="month">Mois par mois</button><button class="btn ${calendarMode==='week'?'primary':'secondary'}" data-calendar-mode="week">Semaine par semaine</button></div>${calendarMode==='month'?`<div class="month-strip">${D.monthNames.map((m,i)=>`<button class="month ${selectedMonth===i+1?'selected':''}" data-month="${i+1}"><span>${m.slice(0,3)}</span></button>`).join('')}</div><div class="section-row"><div><span class="eyebrow">${D.monthNames[selectedMonth-1].toUpperCase()} · ${esc(g.zone||'ZONE LOCALE')}</span><h2>Vos repères</h2></div></div>`:`<div class="week-strip">${Array.from({length:53},(_,i)=>i+1).map(w=>`<button class="month ${w===week?'selected current-week':''}" data-week="${w}" aria-current="${w===week?'date':'false'}">S${w}${w===week?' · actuelle':''}</button>`).join('')}</div><div class="section-row"><div><span class="eyebrow">${iso.year} · SEMAINE ${week} ${week===iso.week?'· EN COURS':''}</span><h2>${D.monthNames[PotagerCalendar.weekAnchor(iso.year,week).getUTCMonth()].toUpperCase()} · fenêtres du mois</h2></div></div>`}${taskList?`<div class="calendar-tasks">${taskList}</div>`:`<div class="empty-inline"><span>♧</span><div><strong>${crops.length?'Pas de tâche cette période':'Votre calendrier commence avec une culture'}</strong><p>${crops.length?`Rien d’indicatif ${calendarMode==='month'?'ce mois-ci':'cette semaine'} dans cette fenêtre.`:'Ajoutez une plante depuis le catalogue pour obtenir ses repères mensuels et hebdomadaires.'}</p>${!crops.length?'<button class="btn secondary" data-action="add-crop">+ Ajouter une culture</button>':''}</div></div>`}<div class="section-row catalog-head"><div><span class="eyebrow">${D.plants.length} PLANTES · 4 FAMILLES</span><h2>Explorer le catalogue</h2></div></div><label class="search"><span>⌕</span><input id="plant-search" value="${esc(query)}" placeholder="Rechercher une plante ou une famille"></label><div class="catalog-grid">${all.map(p=>`<article class="plant-card"><div class="plant-top"><span>${symbol(p.category)}</span>${crops.some(c=>c.plantId===p.id)?pill('Au jardin'):''}</div><strong>${esc(p.name)}</strong><small>${esc(p.category)}</small><p>${esc(p.description)}</p><div class="periods">${Object.entries(p.months).filter(([,ms])=>ms.length).flatMap(([k,ms])=>k==='sow'?[['Semis sous abri',p.sowShelter||[]],['Semis pleine terre',p.sowGround||[]]].filter(([,list])=>list.length).map(([label,list])=>`<span>${label} · ${list.map(m=>D.monthNames[m-1].slice(0,3)).join(' ')}</span>`):[`<span>${kinds[k]} · ${ms.map(m=>D.monthNames[m-1].slice(0,3)).join(' ')}</span>`]).join('')}</div>${crops.some(c=>c.plantId===p.id)?`<button class="btn secondary full" disabled>Déjà au jardin</button>`:`<button class="btn secondary full" data-action="add-plant" data-id="${p.id}">+ Ajouter au jardin</button>`}</article>`).join('')||'<p class="microcopy">Aucune plante trouvée.</p>'}</div><p class="footnote">Repères indicatifs : fenêtres moyennes recoupées de calendriers horticoles, décalées selon la zone. Les dates varient avec le microclimat, les gelées, la température du sol, l’altitude et la météo annuelle ; vérifiez les conditions locales. Aucune certitude.</p>`}
-function adviceView(){return `<div class="page-head compact"><div><span class="eyebrow">GESTES SIMPLES, JARDIN VIVANT</span><h1>Conseils</h1><p>Prévenir, observer, accueillir la vie.</p></div><div class="calendar-mark">✿</div></div><div class="ethics-banner"><span>♧</span><div><strong>Une approche naturelle et préventive</strong><p>Pas de pesticide ni de produit de synthèse. En cas de doute, prenez conseil localement.</p></div></div><div class="advice-grid">${D.advices.map(a=>`<article class="advice-card"><div class="advice-top"><span>${a.theme==='Biodiversité'?'✿':a.theme==='Eau'?'◌':a.theme==='Sol & rotations'?'♧':'✳'}</span>${pill(a.theme)}</div><h2>${esc(a.title)}</h2><p>${esc(a.body)}</p>${a.expert?'<div class="expert-badge">À vérifier avec un spécialiste</div>':''}</article>`).join('')}</div><p class="footnote">Ces pistes générales ne constituent pas un diagnostic ni une recommandation de traitement.</p>`}
-function journalView(){const g=active(),entries=[...(g.journal||[])].sort((a,b)=>b.date.localeCompare(a.date));return `<div class="page-head compact"><div><span class="eyebrow">LES TRACES DE VOTRE JARDIN</span><h1>Journal</h1><p>Petites observations, beaux souvenirs.</p></div><div class="calendar-mark">✎</div></div><button class="btn primary" data-action="new-entry">+ Écrire une note</button>${entries.length?`<div class="timeline">${entries.map(e=>`<article class="entry"><div class="timeline-dot">${e.type==='Récolte'?'◉':e.type==='Plantation'?'♧':e.type==='Tâche'?'✓':'✎'}</div><div class="entry-card"><div class="entry-meta"><span>${esc(e.type)}</span><time>${fmt(new Date(e.date+'T12:00:00'))}</time></div><strong>${esc(e.title||e.type)}</strong>${e.note?`<p>${esc(e.note)}</p>`:''}${e.photo?`<img class="entry-photo" src="${e.photo}" alt="Photo de journal">`:''}<button class="delete-entry" data-action="delete-entry" data-id="${e.id}">Supprimer</button></div></article>`).join('')}</div>`:`<div class="journal-empty"><div class="empty-icon">✎</div><h2>Le jardin a son histoire</h2><p>Notez une plantation, une récolte, une tâche ou ce que vous observez.</p><button class="btn secondary" data-action="new-entry">Ajouter une première note</button></div>`}`}
-function profileView(){return `<div class="page-head compact"><div><span class="eyebrow">VOTRE ESPACE, VOS CHOIX</span><h1>Profil</h1><p>Préférences et confidentialité.</p></div><div class="calendar-mark">◉</div></div><div class="profile-card"><div class="avatar">${esc((state.firstName||'J').slice(0,1).toUpperCase())}</div><div><strong>${esc(state.firstName||'Jardinier·ère')}</strong><p>${state.gardens.length} jardin${state.gardens.length>1?'s':''} · données sur cet appareil</p></div></div><div class="profile-section"><div class="section-row"><div><span class="eyebrow">MES JARDINS</span><h2>Espaces de culture</h2></div><button class="round-add" data-action="new-garden">+</button></div>${state.gardens.map(g=>`<div class="garden-row garden-profile-row"><span>♧</span><div><strong>${esc(g.name)}</strong><small>${esc(g.commune||g.postal||'Localisation non renseignée')} · ${esc(g.zone||'Zone à préciser')} · ${esc(g.exposure||'exposition à préciser')} · ${esc(g.surface||'surface à préciser')} m² · ${esc(g.soil||'sol à préciser')}</small></div>${g.id===active().id?pill('Actif'):`<button class="text-action" data-action="activate" data-id="${g.id}">Choisir</button>`}<button class="tiny-icon" data-action="edit-garden" data-id="${g.id}" aria-label="Modifier ${esc(g.name)}">✎</button><button class="tiny-icon garden-delete" data-action="delete-garden" data-id="${g.id}" aria-label="Supprimer ${esc(g.name)}">×</button></div>`).join('')}</div><div class="profile-section"><span class="eyebrow">RAPPELS DANS L’APPLICATION</span><h2>Ce qui compte pour vous</h2><label class="toggle-row"><span><strong>Repères de gel</strong><small>Affichés dans votre jardin (démonstration).</small></span><input type="checkbox" data-pref="frost" ${state.preferences?.frost!==false?'checked':''}></label><label class="toggle-row"><span><strong>Repères de chaleur</strong><small>Affichés dans votre jardin (démonstration).</small></span><input type="checkbox" data-pref="heat" ${state.preferences?.heat!==false?'checked':''}></label><p class="microcopy">Les notifications natives ne sont pas disponibles de façon fiable sur les PWA iOS. Les rappels restent visibles dans l’application.</p></div><div class="privacy-card"><span>⌑</span><div><strong>Vos données restent les vôtres</strong><p>Jardins, notes et photos sont stockés localement dans ce navigateur (localStorage). Rien n’est envoyé, vendu ni suivi par un traceur. Effacer les données du navigateur les supprimera aussi.</p><div class="privacy-actions"><button class="btn secondary" data-action="export">Exporter mes données JSON</button><button class="btn secondary" data-action="import">Importer un fichier JSON</button><input type="file" id="import-json" accept="application/json,.json" hidden><button class="btn danger" data-action="delete-all">Tout supprimer</button></div></div></div><p class="footnote">Version MVP · Repères indicatifs · Aucune synchronisation entre appareils.</p>`}
-function showModal(title,body){const host=document.createElement('div');host.className='modal-backdrop';host.innerHTML=`<section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><button class="modal-close" data-action="close-modal" aria-label="Fermer">×</button><span class="eyebrow">VOTRE JARDIN, À VOTRE FAÇON</span><h2 id="modal-title">${title}</h2>${body}</section>`;app.append(host);host.addEventListener('click',e=>{if(e.target===host||e.target.closest('[data-action="close-modal"]'))host.remove()})}
-function cropPicker(){showModal('Qu’aimeriez-vous faire pousser ?',`<p class="modal-intro">Choisissez parmi le catalogue. Les périodes sont indicatives et adaptées grossièrement à votre zone.</p><label class="search"><span>⌕</span><input id="modal-search" placeholder="Chercher une plante"></label><div class="picker-list">${D.plants.map(p=>`<button class="picker-row" data-action="add-plant" data-id="${p.id}"><span>${symbol(p.category)}</span><div><strong>${esc(p.name)}</strong><small>${esc(p.category)} · ${esc(p.description)}</small></div><b>+</b></button>`).join('')}</div>`)}
-function addPlant(plantId){const p=D.plants.find(x=>x.id===plantId),g=active();if(!p||!g||g.crops.some(c=>c.plantId===plantId))return;g.crops.push({id:id(),plantId,addedAt:new Date().toISOString()});save();render();}
-function entryForm(prefill=''){const today=new Date().toISOString().slice(0,10);showModal('Une note à garder',`<form id="entry-form" class="form"><label>Type de note<select name="type">${['Plantation','Tâche','Observation','Récolte'].map(x=>`<option ${journalType===x?'selected':''}>${x}</option>`).join('')}</select></label><label>Date<input name="date" type="date" value="${today}" required></label><label>Un titre<input name="title" placeholder="Ex. Premières pousses" value="${esc(prefill)}" required></label><label>Votre note<textarea name="note" rows="3" placeholder="Ce que vous remarquez…"></textarea></label><label class="photo-label">Ajouter une photo <em>facultatif · redimensionnée sur cet appareil</em><input name="photo" type="file" accept="image/*"></label><div class="photo-status" id="photo-status"></div><button class="btn primary wide" type="submit">Enregistrer la note</button></form>`)}
-function gardenFields(g={}){return `<label>Nom du jardin<input name="name" maxlength="80" required value="${esc(g.name||'')}" placeholder="Ex. Le jardin du balcon"></label><label>Commune ou code postal <em>facultatif</em><input name="location" value="${esc(g.commune||g.postal||'')}" placeholder="Ex. Nantes ou 44000" autocomplete="off">${locationFields(g.id?'edit-location':'new-location')}</label><label>Zone climatique<select name="zone"><option value="">Choisir une zone (facultatif)</option>${zoneOptions(g.zone||'')}</select></label><label>Exposition<select name="exposure"><option value="">À préciser</option>${['Plein soleil','Mi-ombre','Ombre','Variable'].map(x=>`<option ${g.exposure===x?'selected':''}>${x}</option>`).join('')}</select></label><label>Surface (m²)<input name="surface" type="number" min="0" step="0.1" inputmode="decimal" value="${esc(g.surface??'')}" placeholder="Ex. 25"></label><label>Type de sol<select name="soil"><option value="">À préciser</option>${['Argileux','Limoneux','Sableux','Calcaire','Humifère','Caillouteux','En pot / substrat'].map(x=>`<option ${g.soil===x?'selected':''}>${x}</option>`).join('')}</select></label><label>Notes<textarea name="notes" rows="3" placeholder="Repères personnels sur le jardin…">${esc(g.notes||'')}</textarea></label>${locationMessage(g.id?'edit-location':'new-location')}`;}
-function locationForm(g){showModal('Modifier le jardin',`<p class="modal-intro">Modifiez les informations de votre jardin. Repères climatiques indicatifs.</p><form id="edit-garden-form" class="form" data-id="${g.id}">${gardenFields(g)}<button class="btn primary wide" type="submit">Enregistrer les modifications</button></form>`)}
-function locationSuggestionHtml(input,id,external=[]){const suggestions=D.findCommunes(input,6);const host=document.querySelector(`[data-location-suggestions="${id}"]`);if(!host)return;const extra=external.filter(x=>!suggestions.some(c=>D.normalizeLocation(c.name)===D.normalizeLocation(x.name)&&c.postal===x.postal));const all=[...suggestions,...extra].slice(0,7);host.innerHTML=all.length?`<span class="suggestion-label">Suggestions · touchez pour choisir</span>${all.map(c=>`<button type="button" class="location-suggestion" data-location-pick="${id}" data-name="${esc(c.name)}" data-postal="${esc(c.postal)}" data-zone="${esc(c.zone||'')}"><strong>${esc(c.name)}</strong><small>${esc(c.postal)} · ${esc(c.zone||'Zone à choisir')}</small></button>`).join('')}`:'';const message=document.querySelector(`[data-location-message="${id}"]`);if(message){const exact=D.matchCommune(input),raw=String(input||'').trim(),postal=raw.match(/(?:^|\D)(\d{5})(?:\D|$)/)?.[1];message.textContent=exact?'Commune reconnue. Vous pourrez modifier la zone si vous le souhaitez.':postal?`Code postal conservé${D.approximateZone(postal)?` · estimation indicative : ${D.approximateZone(postal)}.`:' · choisissez éventuellement une zone.'}`:raw?'Saisie libre acceptée ; choisissez une suggestion ou continuez.':'La localisation est facultative.'}}
-function loadLocationCatalog(){if(catalogLoading)return catalogLoading;catalogLoading=fetch('./communes.json').then(r=>{if(!r.ok)throw Error('catalogue indisponible');return r.json()}).then(rows=>{D.setCommuneCatalog(rows);return true}).catch(()=>false);return catalogLoading}
-async function queryGeoApi(value){const raw=String(value||'').trim(),cp=raw.match(/(?:^|\D)(\d{5})(?:\D|$)/)?.[1],name=raw.replace(/\b\d{5}\b/g,'').replace(/[—–-]+/g,' ').trim();if(!cp&&!name)return [];try{const param=cp?`codePostal=${encodeURIComponent(cp)}`:`nom=${encodeURIComponent(name)}`;const r=await fetch(`https://geo.api.gouv.fr/communes?${param}&fields=nom,codesPostaux,codeDepartement&boost=population&format=json`);if(!r.ok)return [];return (await r.json()).slice(0,6).flatMap(c=>(c.codesPostaux||[]).slice(0,1).map(postal=>({name:c.nom,postal,zone:D.approximateZone(postal)||D.approximateZone(c.codeDepartement)||''})));}catch{return []}}
-function scheduleLocationSearch(input,id){clearTimeout(locationTimer);locationSuggestionHtml(input,id);const form=input.closest('form'),zone=form?.querySelector('[name=zone]'),inferred=D.locationRecord(input,'').zone;if(zone&&zone.dataset.autoZone==='1'&&!inferred)zone.value='';if(zone&&inferred&&(!zone.value||zone.dataset.autoZone==='1')){zone.value=inferred;zone.dataset.autoZone='1'}const token=++locationRequest;locationTimer=setTimeout(async()=>{const ok=await loadLocationCatalog();if(token!==locationRequest)return;locationSuggestionHtml(input.value,id);if(!ok){const remote=await queryGeoApi(input.value);if(token===locationRequest)locationSuggestionHtml(input.value,id,remote)}},220)}
-function suggestedZone(input){return D.locationRecord(input,'').zone}
-function locationRecord(input,selectedZone){return D.locationRecord(input,selectedZone)}
+// ===== INTERFACE =====
+const CLE_REGLAGES = "planEntrainement";
+const CLE_JOURNAL = "planEntrainementJournal";
+const CLE_BAD = "planEntrainementBad";
+const CLE_NAT = "planEntrainementNatation";
+const CLE_NAT_JOURS = "planEntrainementNatationJours";
+const CLE_ETIREMENTS = "planEntrainementEtirementsV1";
+const CLE_FORME = "planEntrainementFormeJour";
+const CLE_DOULEURS = "planEntrainementDouleurs";
+const $ = id => document.getElementById(id);
 
-app.addEventListener('submit',async e=>{e.preventDefault();const f=e.target;if(f.id==='onboard'){notice='';const fd=new FormData(f),loc=locationRecord(fd.get('location'),String(fd.get('zone')||''));const gid='g-'+id();state={firstName:String(fd.get('firstName')||'').trim(),onboarded:true,tab:'garden',activeGarden:gid,gardens:[{id:gid,name:String(fd.get('gardenName')||'Mon jardin').trim()||'Mon jardin',...loc,crops:[],journal:[]}],preferences:{frost:true,heat:true}};save();render();if(notice)notify(notice)}
-if(f.id==='entry-form'){const fd=new FormData(f),file=fd.get('photo');let photo='';if(file&&file.size){photo=await resizePhoto(file);if(!photo){const status=document.querySelector('#photo-status');if(status)status.textContent='Photo trop volumineuse ou illisible. Essayez une autre image.';return}}const g=active();g.journal.push({id:id(),type:fd.get('type'),date:fd.get('date'),title:String(fd.get('title')).trim(),note:String(fd.get('note')||'').trim(),photo});save();render();document.querySelector('.modal-backdrop')?.remove()}
-if(f.id==='edit-garden-form'){const fd=new FormData(f),g=state.gardens.find(x=>x.id===f.dataset.id);if(g){Object.assign(g,{name:String(fd.get('name')||'').trim(),...locationRecord(fd.get('location'),String(fd.get('zone')||'')),exposure:String(fd.get('exposure')||''),surface:String(fd.get('surface')||''),soil:String(fd.get('soil')||''),notes:String(fd.get('notes')||'').trim()});save();render();document.querySelector('.modal-backdrop')?.remove()}}});
-async function resizePhoto(file){try{let img;if(typeof createImageBitmap==='function'){img=await createImageBitmap(file)}else{img=await new Promise((resolve,reject)=>{const fr=new FileReader();fr.onerror=reject;fr.onload=()=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=reject;image.src=fr.result};fr.readAsDataURL(file)})}const scale=Math.min(1,1000/Math.max(img.width,img.height)),canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);return canvas.toDataURL('image/jpeg',.76)}catch{return ''}}
-app.addEventListener('click',async e=>{const pick=e.target.closest('[data-location-pick]');if(pick){const id=pick.dataset.locationPick,host=pick.closest('form')||document.querySelector('#onboard'),input=host?.querySelector('[name=location]'),zone=host?.querySelector('[name=zone]');if(input)input.value=`${pick.dataset.name} — ${pick.dataset.postal}`;if(zone){zone.value=pick.dataset.zone;zone.dataset.autoZone='1'}locationSuggestionHtml(input?.value||'',id);return}const tab=e.target.closest('[data-tab]');if(tab){state.tab=tab.dataset.tab;save();render();return}const month=e.target.closest('[data-month]');if(month){selectedMonth=+month.dataset.month;render();return}const mode=e.target.closest('[data-calendar-mode]');if(mode){calendarMode=mode.dataset.calendarMode;render();return}const week=e.target.closest('[data-week]');if(week){selectedWeek=+week.dataset.week;calendarMode='week';render();return}const b=e.target.closest('[data-action]');if(!b)return;switch(b.dataset.action){case 'garden-plan':{const host=document.createElement('div');host.id='garden-plan-host';document.body.append(host);openGardenPlans({host,getGarden:active,close:()=>{host.remove()}});break}case 'add-crop':cropPicker();break;case 'add-plant':addPlant(b.dataset.id);document.querySelector('.modal-backdrop')?.remove();break;case 'remove-crop':{const g=active();g.crops=g.crops.filter(c=>c.id!==b.dataset.id);save();render();break}case 'new-entry':entryForm();break;case 'switch':gardenSwitcher();break;case 'journal-prefill':journalType='Tâche';entryForm(b.dataset.name);break;case 'delete-entry':{if(confirm('Supprimer cette note du journal ?')){const g=active();g.journal=g.journal.filter(x=>x.id!==b.dataset.id);save();render()}break}case 'export':downloadExport();break;case 'delete-all':if(confirm('Supprimer définitivement tous les jardins, notes et préférences enregistrés sur cet appareil ? Cette action est irréversible.')){D.deleteData(localStorage);localStorage.removeItem(GardenPlans.KEY);state={};render()}break;case 'new-garden':document.querySelector('.modal-backdrop')?.remove();newGarden();break;case 'edit-garden':{const g=state.gardens.find(x=>x.id===b.dataset.id);if(g)locationForm(g);break}case 'delete-garden':{const garden=state.gardens.find(g=>g.id===b.dataset.id);if(!garden)break;if(confirm(`Supprimer le profil « ${garden.name} » et toutes ses données : jardin, cultures, journal, rappels et plans associés ? Cette action est irréversible. Pensez à exporter vos données JSON avant de continuer.`)){PotagerProfile.remove(state,garden.id);const planData=GardenPlans.load();delete planData[garden.id];GardenPlans.save(planData);save();render()}break;}case 'import':document.querySelector('#import-json')?.click();break;case 'activate':state.activeGarden=b.dataset.id;save();render();document.querySelector('.modal-backdrop')?.remove();break;case 'edit-location':{const g=state.gardens.find(x=>x.id===b.dataset.id);if(g)locationForm(g);break}case 'clear-location':if(confirm('Supprimer la commune et le code postal de ce jardin ?')){const g=state.gardens.find(x=>x.id===b.dataset.id);g.commune='';g.postal='';g.zone='';save();render();document.querySelector('.modal-backdrop')?.remove()}break;case 'switch':gardenSwitcher();break;case 'close-modal':b.closest('.modal-backdrop')?.remove();break;case 'gps':requestGps();break}}
-);
-function downloadExport(){const blob=new Blob([GardenPlans.exported(state)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='potager-export-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
-function newGarden(){showModal('Créer un jardin',`<form id="new-garden-form" class="form">${gardenFields()}<button class="btn primary wide" type="submit">Créer ce jardin</button></form>`)}
-function gardenSwitcher(){showModal('Choisir un jardin',`<div class="picker-list">${state.gardens.map(g=>`<button class="picker-row" data-action="activate" data-id="${g.id}"><span>♧</span><div><strong>${esc(g.name)}</strong><small>${esc(g.commune||g.postal||'Localisation supprimée')}</small></div>${g.id===active().id?'<b>✓</b>':'→'}</button>`).join('')}<button class="btn secondary wide" data-action="new-garden">+ Créer un jardin</button></div>`)}
-app.addEventListener('change',async e=>{if(e.target.id==='plant-search'||e.target.id==='modal-search'){query=e.target.value;const pos=e.target.selectionStart;render();const input=document.getElementById(e.target.id);input?.focus();input?.setSelectionRange(pos,pos);return}if(e.target.name==='zone')delete e.target.dataset.autoZone;if(e.target.matches('[data-pref]')){state.preferences=state.preferences||{};state.preferences[e.target.dataset.pref]=e.target.checked;save();render()}if(e.target.name==='photo'){document.querySelector('#photo-status').textContent=e.target.files[0]?'La photo sera réduite et conservée avec cette note sur cet appareil.':''}if(e.target.id==='import-json'&&e.target.files?.[0]){try{const text=await e.target.files[0].text(),imported=GardenPlans.imported(text),incoming=imported.state;if(confirm('Remplacer toutes les données locales de Potager par le fichier importé ? Cette action remplace jardins, notes, plans et préférences.')){state=incoming;normalizeState();GardenPlans.save(imported.plans);save();render();notify('Import JSON terminé.')} }catch(err){notify('Import impossible : fichier JSON invalide ou format non reconnu.')}e.target.value=''}});
-app.addEventListener('input',e=>{if(e.target.name==='location'){const id=e.target.closest('#onboard')?'onboard-location':e.target.closest('#edit-garden-form')?'edit-location':e.target.closest('#new-garden-form')?'new-location':'';if(id){scheduleLocationSearch(e.target,id)}return}if(e.target.id==='plant-search'||e.target.id==='modal-search'){query=e.target.value;const sc=e.target.selectionStart;const modal=!!e.target.closest('.modal');if(modal){const container=e.target.closest('.modal');const filtered=D.plants.filter(p=>!query||p.name.toLowerCase().includes(query.toLowerCase())||p.category.toLowerCase().includes(query.toLowerCase()));container.querySelector('.picker-list').innerHTML=filtered.map(p=>`<button class="picker-row" data-action="add-plant" data-id="${p.id}"><span>${symbol(p.category)}</span><div><strong>${esc(p.name)}</strong><small>${esc(p.category)} · ${esc(p.description)}</small></div><b>+</b></button>`).join('')}else{const content=document.querySelector('#content');const y=content.scrollTop;render();content.scrollTop=y;const input=document.getElementById('plant-search');input?.focus();input?.setSelectionRange(sc,sc)}}});
-app.addEventListener('submit',e=>{if(e.target.id!=='new-garden-form')return;e.preventDefault();const fd=new FormData(e.target),g={id:'g-'+id(),name:String(fd.get('name')).trim(),...locationRecord(fd.get('location'),String(fd.get('zone')||'')),exposure:String(fd.get('exposure')||''),surface:String(fd.get('surface')||''),soil:String(fd.get('soil')||''),notes:String(fd.get('notes')||'').trim(),crops:[],journal:[]};state.gardens.push(g);state.activeGarden=g.id;save();render();if(notice)notify(notice);document.querySelector('.modal-backdrop')?.remove()});
+let cfg = null;      // réglages du plan affiché
+let journal = {};    // séances faites/manquées, ressenti, saisies, remplacements
+let badSem = {};     // badminton par semaine { "2026-11-30": "deux" }
+let natSem = {};     // nombre de séances natation/semaine (anciens profils)
+let natJoursSem = {}; // jours explicites par semaine, [] = aucun, absent = placement automatique
+let journalEtirements = {}; // suivi isolé des étirements (jamais inclus au journal sportif)
+let formeJour = {};
+let douleurs = {};
+let calendarPrefs = { time: "09:00", alarm: "at", period: "full" };
+let plan = [];
+let hiitData = { reglages:{}, historique:[], custom:[] };
+let semaineVue = 0;
+const ouverts = new Set();
+const TYPES_COURSE_A_PIED = new Set(["endurance", "fractionne", "seuil", "sortie_longue", "cotes", "enchainement", "course"]);
+window.planApp = {
+  toast, ouvrirPrompt, ouvrirConfirm, flush,
+  snapshot() { return { hiitData: JSON.parse(JSON.stringify(hiitData)), cfg: cfg ? JSON.parse(JSON.stringify(cfg)) : null, journal: JSON.parse(JSON.stringify(journal)), badSem: JSON.parse(JSON.stringify(badSem)), natSem: JSON.parse(JSON.stringify(natSem)), natJoursSem: JSON.parse(JSON.stringify(natJoursSem)), etirements: JSON.parse(JSON.stringify(journalEtirements)), formeJour: JSON.parse(JSON.stringify(formeJour)), douleurs: JSON.parse(JSON.stringify(douleurs)), calendarPrefs: { ...calendarPrefs }, plan: JSON.parse(JSON.stringify(plan)) }; },
+  applyFormeJour, alerteDouleur,
+  setHiitData(v) { hiitData = v && typeof v === "object" ? JSON.parse(JSON.stringify(v)) : {reglages:{},historique:[],custom:[]}; window.dispatchEvent(new Event("hiit-profile-updated")); window.dispatchEvent(new Event("plan-data-changed")); },
+  load(data) {
+    const d = copieSaine(data || {});
+    hiitData = d.hiitData && typeof d.hiitData === "object" ? d.hiitData : {reglages:{},historique:[],custom:[]};
+    window.dispatchEvent(new CustomEvent("hiit-profile-loaded", {detail:hiitData}));
+    cfg = d.cfg ? configSaine(d.cfg) : null;
+    journal = lireJournalDepuis(d.journal);
+    badSem = objetSain(d.badSem);
+    natSem = objetSain(d.natSem);
+    natJoursSem = objetSain(d.natJoursSem);
+    journalEtirements = objetSain(d.etirements);
+    formeJour = nettoyerFormeJour(objetSain(d.formeJour));
+    douleurs = nettoyerDouleurs(objetSain(d.douleurs));
+    const pref = objetSain(d.calendarPrefs);
+    calendarPrefs = { time: /^([01]\d|2[0-3]):[0-5]\d$/.test(pref.time || "") ? pref.time : "09:00", alarm: ["at", "30m", "1h", "veille20"].includes(pref.alarm) ? pref.alarm : "at", period: ["full", "current", "current-next"].includes(pref.period) ? pref.period : "full" };
+    syncCalendarPreferences();
+    appliquerReglages(cfg || {});
+    afficherEtirements();
+    semaineVue = 0; ouverts.clear();
+    if (cfg) { appliquerReglages(cfg); $("reglages").open = false; $("onboarding").hidden = true; localStorage.setItem("multisportOnboardingDone", "true"); allerAujourdhui(); afficher(); }
+    else { plan=[]; $("plan").innerHTML=""; $("export-calendrier").hidden=true; $("zone-progression").classList.add("cache"); $("navigation").classList.add("cache"); $("reglages").open=false; }
+    window.dispatchEvent(new Event("plan-data-changed"));
+  }
+};
+function copieSaine(value) {
+  if (Array.isArray(value)) return value.map(copieSaine);
+  if (!value || typeof value !== "object") return value;
+  const out = Object.create(null);
+  Object.keys(value).forEach(key => {
+    if (["__proto__", "constructor", "prototype"].includes(key)) return;
+    out[key] = copieSaine(value[key]);
+  });
+  return out;
+}
+function lireJournalDepuis(source) {
+  source = objetSain(source); const resultat=Object.create(null);
+  Object.keys(source).forEach(k=>{if(["__proto__","constructor","prototype"].includes(k))return;const v=source[k]; resultat[k]=v&&typeof v==="object"&&!Array.isArray(v)?copieSaine(v):Object.create(null);});
+  return resultat;
+}
 
+function nettoyerFormeJour(source) {
+  const maintenant = new Date(); const limite = new Date(maintenant); limite.setDate(limite.getDate()-7);
+  const resultat = {};
+  Object.entries(source).forEach(([date, valeur]) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !["fatigue","normal","forme"].includes(valeur)) return;
+    const d = new Date(date+"T12:00:00"); if (d >= limite && d <= maintenant) resultat[date]=valeur;
+  });
+  return resultat;
+}
+function nettoyerDouleurs(source) {
+  const out={};
+  Object.entries(source).forEach(([cle, liste]) => {
+    if (!Array.isArray(liste)) return;
+    out[cle]=liste.filter(x=>x&&typeof x==="object"&&typeof x.date==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x.date)&&typeof x.zone==="string"&&x.zone.length<=40&&Number.isInteger(Number(x.intensite))&&Number(x.intensite)>=1&&Number(x.intensite)<=10&&typeof x.note==="string"&&x.note.length<=200).map(x=>({date:x.date,zone:x.zone.trim().slice(0,40),intensite:Number(x.intensite),note:x.note.slice(0,200)}));
+    if(!out[cle].length) delete out[cle];
+  }); return out;
+}
+function applyFormeJour(date, forme, seance, enregistrer=true) {
+  if (!date || !["fatigue","normal","forme"].includes(forme)) return seance;
+  if(enregistrer){formeJour[date]=forme;ecrire(CLE_FORME,formeJour);}
+  const original=seance || plan.flatMap(s=>s.jours).find(j=>ecrireDate(j.date)===date);
+  if(!original) return null;
+  const copie=JSON.parse(JSON.stringify(original));
+  if(forme==="fatigue") copie.exos=copie.exos.map(e=>({...e,duree:Math.max(0,Math.round((Number(e.duree)||0)*0.8/60)*60)}));
+  return copie;
+}
+function alerteDouleur(source= douleurs, aujourdhui=ecrireDate(new Date())) {
+  const debut=new Date(aujourdhui+"T12:00:00"); debut.setDate(debut.getDate()-2); const min=debut.toISOString().slice(0,10);
+  const rec=[]; Object.entries(source||{}).forEach(([cle,liste])=>(Array.isArray(liste)?liste:[]).forEach(x=>{if(x.date>=min&&x.date<=aujourdhui)rec.push({...x,cle});}));
+  const zones={}; rec.forEach(x=>{const z=x.zone.toLocaleLowerCase("fr-FR"); (zones[z]??=[]).push(x);});
+  const forte=Object.values(zones).some(a=>a.filter(x=>x.intensite>=5).length>=2);
+  return rec.length ? {niveau:forte?"forte":"vigilance",message:forte?"Douleurs répétées et marquées : adapte ou interromps l’effort et demande conseil si nécessaire.":"Douleur signalée récemment : reste attentif et adapte l’effort si besoin.",entrees:rec} : null;
+}
+function sauverFormeDouleurs(){ecrire(CLE_FORME,formeJour);ecrire(CLE_DOULEURS,douleurs);}
+const esc = t => String(t ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const formatDate = d => d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+function formatDuree(s) {
+  const m = Math.floor(s / 60), r = s % 60;
+  return !m ? `${r} s` : r ? `${m} min ${r} s` : `${m} min`;
+}
+function syncCalendarPreferences() {
+  const time = $("calendrier-heure"), alarm = $("calendrier-rappel"), period = $("calendrier-periode");
+  if (time) time.value = calendarPrefs.time;
+  if (alarm) alarm.value = calendarPrefs.alarm;
+  if (period) period.value = calendarPrefs.period;
+}
+function lire(cle, defaut) {
+  try {
+    const valeur = JSON.parse(localStorage.getItem(cle));
+    return valeur == null ? defaut : valeur;
+  } catch (err) { return defaut; }
+}
+function objetSain(valeur) {
+  return valeur && typeof valeur === "object" && !Array.isArray(valeur) ? valeur : {};
+}
+function lireJournal() {
+  const source = objetSain(lire(CLE_JOURNAL, {})), resultat = Object.create(null);
+  Object.keys(source).forEach(k => {
+    if (["__proto__", "constructor", "prototype"].includes(k)) return;
+    const v = source[k];
+    resultat[k] = v && typeof v === "object" && !Array.isArray(v) ? copieSaine(v) : Object.create(null);
+  });
+  return resultat;
+}
+function configSaine(source) {
+  source = objetSain(source);
+  const niveaux = ["debutant", "intermediaire", "avance"];
+  return {
+    natation: Number.isInteger(Number(source.natation)) && Number(source.natation) >= 0 && Number(source.natation) <= 6 ? Number(source.natation) : 0,
+    natationActive: typeof source.natationActive === "boolean" ? source.natationActive : null,
+    semaines: Math.min(52, Math.max(1, parseInt(source.semaines, 10) || 8)),
+    niveau: niveaux.indexOf(source.niveau) >= 0 ? source.niveau : "intermediaire",
+    course: typeof source.course === "string" ? source.course : "",
+    badminton: ["aucun", "mardi", "jeudi", "deux"].indexOf(source.badminton) >= 0 ? source.badminton : "deux",
+    badmintonAbsent: source.badmintonAbsent === true,
+    repos: Number.isInteger(Number(source.repos)) && Number(source.repos) >= 0 && Number(source.repos) <= 6 ? Number(source.repos) : 4,
+    distance: typeof source.distance === "string" ? source.distance : "",
+    distRef: typeof source.distRef === "string" ? source.distRef : "5",
+    chrono: typeof source.chrono === "string" ? source.chrono : "",
+    denivele: source.denivele == null ? "" : String(source.denivele),
+    debut: typeof source.debut === "string" && /^\d{4}-\d{2}-\d{2}$/.test(source.debut) ? source.debut : "",
+    materiel: Array.isArray(source.materiel) ? source.materiel.filter(x => typeof x === "string") : ["velo", "rameur", "corde", "boite"],
+    echanges: Array.isArray(source.echanges) ? source.echanges.filter(x => Array.isArray(x) && x.length === 2) : []
+  };
+}
+let toastTimer = null;
+function toast(message, type = "info") {
+  const el = $("toast"); if (!el) return;
+  el.textContent = message; el.className = `toast toast-${type}`; el.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, 3200);
+}
+function ouvrirPrompt({ titre, message = "", valeur = "", placeholder = "" }) {
+  return new Promise(resolve => {
+    const dlg = $("dialog-prompt"); if (!dlg?.showModal) return resolve(null);
+    $("dialog-prompt-titre").textContent = titre; $("dialog-prompt-message").textContent = message;
+    const input = $("dialog-prompt-valeur"); input.value = valeur; input.placeholder = placeholder;
+    const onClose = () => { dlg.removeEventListener("close", onClose); resolve(dlg.returnValue === "ok" ? input.value.trim() : null); };
+    dlg.addEventListener("close", onClose); dlg.showModal(); setTimeout(() => input.focus(), 50);
+  });
+}
+function ouvrirConfirm({ titre, message, danger = false }) {
+  return new Promise(resolve => {
+    const dlg = $("dialog-confirm"); if (!dlg?.showModal) return resolve(false);
+    $("dialog-confirm-titre").textContent = titre; $("dialog-confirm-message").textContent = message;
+    const ok = dlg.querySelector('button[value="ok"]'); if (ok) ok.className = danger ? "danger" : "";
+    const onClose = () => { dlg.removeEventListener("close", onClose); resolve(dlg.returnValue === "ok"); };
+    dlg.addEventListener("close", onClose); dlg.showModal();
+  });
+}
+const ecrituresEnAttente = new Map();
+let timerEcriture = null;
+function flush() {
+  clearTimeout(timerEcriture); timerEcriture = null;
+  if (!ecrituresEnAttente.size) return;
+  const enAttente = [...ecrituresEnAttente]; ecrituresEnAttente.clear();
+  try {
+    for (const [cle, valeur] of enAttente) localStorage.setItem(cle, valeur);
+    window.dispatchEvent(new Event("plan-data-changed"));
+  } catch {
+    $("message").textContent = "Sauvegarde impossible sur cet appareil (navigation privée ?).";
+  }
+}
+function ecrire(cle, v) {
+  ecrituresEnAttente.set(cle, JSON.stringify(v));
+  clearTimeout(timerEcriture); timerEcriture = setTimeout(flush, 250);
+}
+window.addEventListener("pagehide", flush);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flush(); });
+const entree = cle => { if (!journal[cle] || typeof journal[cle] !== "object") journal[cle] = {}; return journal[cle]; };
+const statutJour = j => {
+  const date = ecrireDate(j.date);
+  const candidats = Object.entries(journal).filter(([k, v]) => k.startsWith(`${date}|`) && v && typeof v === "object");
+  return candidats.find(([k]) => k === j.cle)?.[1] || candidats.find(([, v]) => v.fait || v.manquee)?.[1] || {};
+};
+const entreeJour = j => {
+  const date = ecrireDate(j.date);
+  const cleExistante = Object.keys(journal).find(k => k.startsWith(`${date}|`) && (journal[k]?.fait || journal[k]?.manquee));
+  return entree(cleExistante || j.cle);
+};
+const sauverJournal = () => ecrire(CLE_JOURNAL, journal);
 
-app.addEventListener('focusin',e=>{if(e.target.name==='location'){const id=e.target.closest('#onboard')?'onboard-location':e.target.closest('#edit-garden-form')?'edit-location':e.target.closest('#new-garden-form')?'new-location':'';if(id)loadLocationCatalog().then(()=>locationSuggestionHtml(e.target.value,id))}});
-function requestGps(){if(!navigator.geolocation){notify('La géolocalisation n’est pas disponible dans ce navigateur.');return}if(!confirm('Le GPS permet d’estimer une zone climatique à partir de votre position, uniquement après votre accord. La position ne sera pas envoyée ni conservée précisément. Continuer ?'))return;navigator.geolocation.getCurrentPosition(pos=>{const lat=pos.coords.latitude;const zone=lat<44.2?'Méditerranéen':lat>46.8?'Océanique': 'Continental';const g=active();g.zone=zone;g.commune=g.commune||'Position approximative';save();notice='Zone indicative mise à jour. Choisissez une commune pour un repère plus précis.';render()},()=>notify('Position non accessible. Vous pouvez choisir une commune ou un code postal.'),{enableHighAccuracy:false,timeout:10000,maximumAge:60000})}
-// Preference filtering: maximum two alerts is enforced by the pure alert function.
-if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(()=>{});
-render();
-})();
+function majProgression() {
+  const seances = []; plan.forEach(s => s.jours.forEach(j => { if (j.type !== "repos") seances.push(j); }));
+  const n = seances.filter(j => statutJour(j).fait).length;
+  const pct = seances.length ? Math.round(100 * n / seances.length) : 0;
+  const barre = $("progress-fill"); barre.className = `progress-fill progress-pct-${pct}`;
+  const a = ajustement(journal);
+  $("progress-texte").textContent = `${n} / ${seances.length} séances faites (${pct} %)` +
+    (a < 1 ? " · Séances à venir allégées selon ton ressenti" : a > 1 ? " · Séances à venir un peu renforcées" : "");
+}
+
+function conseilAllure(type) {
+  const a = allures(cfg.distRef, cfg.chrono, cfg.distance);
+  if (!a) return "";
+  const facile = `${formatAllure(a.facile[0])} à ${formatAllure(a.facile[1])}`;
+  if (type === "endurance") return `Allure repère : ${facile}`;
+  if (type === "sortie_longue" && OBJECTIFS[cfg.distance]?.trail) return "Trail : fie-toi à l'effort plutôt qu'à l'allure, et teste ton eau et ton alimentation.";
+  if (type === "sortie_longue") return `Allure repère : ${facile}` + (a.course ? ` · allure de course estimée : ${formatAllure(a.course)}` : "");
+  if (type === "fractionne") return `Parties rapides : environ ${formatAllure(a.rapide)}`;
+  if (type === "seuil") return `Bloc soutenu : environ ${formatAllure(a.seuil)}`;
+  if (type === "course" && a.course) return `Allure de course estimée : ${formatAllure(a.course)}`;
+  return "";
+}
+
+// Liste des exercices : un bloc par exercice, avec une ligne de saisie par tour
+function htmlExercices(j) {
+  const blocs = [], vus = new Map();
+  j.exos.forEach(e => {
+    if (!e.id) {
+      if (!/^(Repos|Pause)/.test(e.nom)) blocs.push({ simple: e });
+    } else if (vus.has(e.base)) vus.get(e.base).tours.push(e);
+    else { const b = { ex: e, tours: [e] }; vus.set(e.base, b); blocs.push(b); }
+  });
+  return blocs.map(b => {
+    if (b.simple) return `<li class="exo">${esc(b.simple.nom)} <span class="gris">(${formatDuree(b.simple.duree)})</span></li>`;
+    const e = b.ex, lib = trouverExo(e.id);
+    const saisies = journal[j.cle]?.saisies || {};
+    const perf = dernierePerf(journal, e.id, j.cle.slice(0, 10));
+    const lignes = b.tours.map(t => {
+      const k = `${t.id}#${t.tour}`, v = saisies[k] || {};
+      return `<div class="tour"><label><input type="checkbox" data-k="${k}" data-champ="coche" ${v.coche ? "checked" : ""}> Tour ${t.tour}</label>
+        ${t.reps ? `<input type="number" min="0" inputmode="numeric" placeholder="rép." aria-label="Répétitions, tour ${t.tour}" data-k="${k}" data-champ="reps" value="${esc(v.reps)}">
+        <input type="text" placeholder="charge" aria-label="Charge, tour ${t.tour}" data-k="${k}" data-champ="charge" value="${esc(v.charge)}">` : ""}</div>`;
+    }).join("");
+    return `<li class="exo"><strong>${esc(e.nom)}</strong> <span class="gris">${b.tours.length} × ${e.objectif}</span>
+      <p class="consigne">${esc(lib.consigne)}</p>
+      ${perf ? `<p class="perf">La fois précédente (${formatDate(lireDate(perf.date))}) : ${[perf.reps && esc(perf.reps) + " rép.", perf.charge && esc(perf.charge)].filter(Boolean).join(", ")}</p>` : ""}
+      ${lignes}<button class="petit changer" data-base="${e.base}">🔄 Changer</button></li>`;
+  }).join("");
+}
+
+function dureeReelle(data) {
+  const n = Number(data?.dureeReelleMinutes);
+  return data?.dureeReelleMinutes != null && Number.isFinite(n) && n >= 0 && n <= 600 ? n : null;
+}
+function dplusReel(data) {
+  const n = Number(data?.dplus);
+  return data?.dplus != null && Number.isInteger(n) && n >= 0 && n <= 9999 ? n : null;
+}
+function htmlDureeReelle(j, data, prefix = "") {
+  const total = j.exos.reduce((t, e) => t + e.duree, 0);
+  const estimee = Math.min(600, Math.max(0, Math.round(total / 60)));
+  const reelle = dureeReelle(data), date = ecrireDate(j.date), courseAPied = TYPES_COURSE_A_PIED.has(j.type);
+  const dplus = courseAPied ? dplusReel(data) : null;
+  const prevu = courseAPied && Number.isInteger(Number(j.dplus)) && Number(j.dplus) > 0 ? Number(j.dplus) : null;
+  return `<div class="duree-reelle"><label for="${prefix}duree-reelle-${date}">Durée réelle (min)</label><input id="${prefix}duree-reelle-${date}" class="duree-reelle-input" type="number" min="0" max="600" step="1" inputmode="numeric" data-date="${date}" value="${reelle == null ? "" : reelle}" placeholder="${estimee}" aria-label="Durée réelle en minutes"><button type="button" class="petit enregistrer-duree" data-date="${date}">Enregistrer</button>${reelle == null ? "" : `<span class="duree-reelle-affichee">Durée réelle : ${reelle} min</span>`}<button type="button" class="petit effacer-duree" data-date="${date}" ${reelle == null ? "disabled" : ""}>Effacer</button>${courseAPied ? `<label for="${prefix}dplus-reel-${date}">Dénivelé positif réel (m)</label><input id="${prefix}dplus-reel-${date}" class="dplus dplus-reel-input" type="number" min="0" max="9999" step="1" inputmode="numeric" data-date="${date}" value="${dplus == null ? "" : dplus}" aria-label="Dénivelé positif réel en mètres" aria-describedby="${prefix}aide-dplus-${date}"><button type="button" class="petit enregistrer-dplus" data-date="${date}">Enregistrer</button>${prevu == null ? "" : `<span class="dplus-prevu">D+ prévu : ${prevu} m</span>`}${dplus == null ? "" : `<span class="dplus-affiche">D+ réel : ${dplus} m</span>`}<small class="aide-dplus" id="${prefix}aide-dplus-${date}">D+ : dénivelé positif cumulé, soit la somme des montées. Valeur réelle optionnelle, entière, de 0 à 9 999 m.</small><button type="button" class="petit effacer-dplus" data-date="${date}" ${dplus == null ? "disabled" : ""}>Effacer</button>` : ""}</div>`;
+}
+function htmlJour(j, semaine) {
+  const info = TYPES[j.type], data = statutJour(j);
+  const total = j.exos.reduce((t, e) => t + e.duree, 0);
+  const date = ecrireDate(j.date), aujourdhui = date === ecrireDate(new Date());
+  const allure = conseilAllure(j.type);
+  let d = `<p><em>${info.desc}</em>${info.effort ? `<br><span class="gris">Effort : ${info.effort}</span>` : ""}</p>`;
+  if (allure) d += `<p class="perf">${allure}</p>`;
+  if (TYPES_COURSE_A_PIED.has(j.type) && Number.isInteger(Number(j.dplus)) && Number(j.dplus) > 0)
+    d += `<p class="perf">D+ prévu : ${Number(j.dplus)} m <abbr title="Dénivelé positif cumulé">D+</abbr></p>`;
+  if (TYPES_COURSE_A_PIED.has(j.type) && dplusReel(data) != null)
+    d += `<p class="perf">D+ réel saisi : ${dplusReel(data)} m <abbr title="Dénivelé positif cumulé">D+</abbr></p>`;
+  if (["sortie_longue", "enchainement"].includes(j.type) && total >= 5400)
+    d += `<p class="consigne">🥤 Sortie de plus de 1 h 30 : emporte eau et ravitaillement, et teste ce que tu prendras le jour de la course. Vérifie aussi ton matériel (sac, chaussures, lampe).</p>`;
+  if (j.exos.length) d += `<ol class="exos">${htmlExercices(j)}</ol>
+    <p><strong>Durée estimée : ${formatDuree(Math.round(total / 60) * 60)}</strong>${dureeReelle(data) == null ? "" : ` · <strong>Durée réelle : ${dureeReelle(data)} min</strong>`}</p>
+    ${htmlDureeReelle(j, data)}
+    <button class="lancer">▶ Lancer le minuteur</button>`;
+  else if (TYPES_COURSE_A_PIED.has(j.type)) d += htmlDureeReelle(j, data);
+  if (j.type === "pliometrie") d += `<p class="alerte"><strong>⚠️ Sécurité :</strong> commence par la boîte la plus basse, vérifie sa stabilité, réceptionne en douceur et redescends en marchant.</p>`;
+  if (j.type !== "repos") {
+    d += `<label class="fait"><input type="checkbox" class="seance-faite" data-date="${date}" ${data.fait ? "checked" : ""}> Séance faite</label>
+      <label class="manquee"><input type="checkbox" class="seance-manquee" data-date="${date}" ${data.manquee ? "checked" : ""}> Séance non réalisée</label>`;
+    if (data.manquee) d += `<label class="raison-manquee">Raison<select class="raison" data-date="${date}">${["", "Fatigue", "Manque de temps", "Blessure / douleur", "Météo", "Autre"].map(r => `<option value="${esc(r)}" ${data.raison === r ? "selected" : ""}>${r || "—"}</option>`).join("")}</select></label>`;
+    if (j.reportee || data.reportee) d += `<p class="badge-reportee">↪ Séance reportée à un autre créneau</p>`;
+    if (data.fait) d += `<label class="rpe-saisie"><abbr title="Évaluation subjective de l’effort, de 1 à 10">RPE (1–10)</abbr><input type="number" min="1" max="10" step="1" inputmode="numeric" class="saisie-rpe" data-date="${date}" value="${esc(data.rpe)}" aria-label="RPE de la séance, de 1 à 10" aria-describedby="aide-rpe-${date}"><small id="aide-rpe-${date}">Évalue l’effort ressenti de 1 (très facile) à 10 (maximal).</small></label><div class="ressenti" role="group" aria-label="Ressenti">Ressenti : ${["facile", "correct", "dur"].map(r =>
+      `<button class="petit note" data-note="${r}" aria-pressed="${data.ressenti === r}">${r}</button>`).join("")}</div>
+      <button class="petit partager">📤 Partager</button>`;
+  }
+  const deplacable = !data.fait && j.type !== "course" && !(cfg.course && ecartJours(j.date, lireDate(cfg.course)) <= 6);
+  if (deplacable && j.type !== "natation") {
+    const autres = semaine.jours.filter(x => x !== j && x.type !== "course" && x.type !== "natation" && !journal[x.cle]?.fait
+      && !(cfg.course && ecartJours(x.date, lireDate(cfg.course)) <= 6));
+    d += `<label class="deplacer">Échanger avec un autre jour<select class="echanger"><option value="">Choisir…</option>${autres.map(x =>
+      `<option value="${ecrireDate(x.date)}">${x.jour} (${TYPES[x.type].nom})</option>`).join("")}</select></label>`;
+  }
+  const nages = Object.entries(journal).filter(([cle, v]) => v?.sportLibre === "natation" && cle.split("|")[1] === date);
+  const detailsNages = nages.map(([cle, v]) => `<p class="nage-faite"><strong>🏊 Nage faite</strong> · ${esc(v.dureeMinutes)} min${Number(v.distanceMetres) > 0 ? ` · ${esc(v.distanceMetres)} m` : ""} <button type="button" class="petit" data-supprimer-nage="${esc(cle)}">Supprimer</button></p>`).join("");
+  d += `${detailsNages}<div class="actions-sport-jour"><button type="button" class="petit j-ai-nage" data-date-nage="${date}">🏊 J'ai nagé</button><button type="button" class="petit ouvrir-etirements" data-date-etirements="${date}" aria-controls="espace-etirements">🧘 Étirements</button></div>`;
+  const douleursJour=douleurs[j.cle]||[];
+  d += `<div class="douleurs-seance"><button type="button" class="petit signaler-douleur" data-cle="${esc(j.cle)}" data-date="${date}">Signaler une douleur</button>${douleursJour.map((x,i)=>`<p class="douleur-item">${esc(x.zone)} · ${x.intensite}/10${x.note?` · ${esc(x.note)}`:""} <button type="button" class="petit supprimer-douleur" data-cle="${esc(j.cle)}" data-index="${i}">Supprimer</button></p>`).join("")}</div>`;
+  const etirementsFaits = journalEtirements[date]?.fait === true;
+  return `<details class="jour type-${j.type}${data.fait ? " faite" : ""}${data.manquee ? " manquee" : ""}${etirementsFaits ? " etirements-faits" : ""}${aujourdhui ? " aujourdhui" : ""}" data-date="${date}" ${ouverts.has(date) ? "open" : ""}>
+    <summary><strong>${j.jour} ${formatDate(j.date)}</strong> : ${info.nom}${etirementsFaits ? ' <span class="indicateur-etirements" title="Étirements faits">🧘✓</span>' : ""}</summary><div class="detail">${d}</div></details>`;
+}
+
+// Alerte si trois jours intenses se suivent
+function alerteIntensite(s) {
+  let suite = 0;
+  return s.jours.some(j => (suite = INTENSES.includes(j.type) ? suite + 1 : 0) >= 3)
+    ? `<p class="alerte">⚠️ Trois jours intenses d'affilée : essaie de les espacer.</p>` : "";
+}
+
+// Bilan de la semaine : prévu et réalisé
+function bilan(s) {
+  const seances = s.jours.filter(j => j.type !== "repos" && j.type !== "course");
+  const faites = seances.filter(j => statutJour(j).fait);
+  const minutes = liste => Math.round(liste.reduce((t, j) => {
+    const data = statutJour(j), reelle = data.fait ? dureeReelle(data) : null;
+    return t + (reelle == null ? j.exos.reduce((u, e) => u + e.duree, 0) / 60 : reelle);
+  }, 0));
+  const notes = ["facile", "correct", "dur"]
+    .map(r => [r, faites.filter(j => statutJour(j).ressenti === r).length])
+    .filter(([, n]) => n).map(([r, n]) => `${n} ${r}`);
+  const dplusSemaine = s.jours.filter(j => TYPES_COURSE_A_PIED.has(j.type)).reduce((t, j) => t + (dplusReel(statutJour(j)) ?? 0), 0);
+  const nNatation = s.jours.filter(j => j.type === "natation").length;
+  const lundi = ecrireDate(s.date), dimanche = ecrireDate(ajouterJours(s.date, 6));
+  const nagesLibres = Object.entries(journal).filter(([cle, v]) => v?.sportLibre === "natation" && cle.split("|")[1] >= lundi && cle.split("|")[1] <= dimanche).map(([, v]) => v);
+  const dureeNages = nagesLibres.reduce((t, v) => t + (Number(v.dureeMinutes) || 0), 0);
+  return `<div class="bilan"><strong>Bilan de la semaine</strong>
+    <progress max="${seances.length || 1}" value="${faites.length}" aria-label="Séances faites cette semaine"></progress>
+    ${faites.length} / ${seances.length} séances · ${formatDuree(minutes(faites) * 60)} réalisées (réelle si saisie, sinon estimée) sur ${formatDuree(minutes(seances) * 60)} estimées
+    ${dplusSemaine ? `<br>⛰️ D+ réel saisi cette semaine : ${dplusSemaine} m` : ""}
+    ${nNatation ? `<br>🏊 Natation prévue : ${nNatation} séance(s)` : ""}
+    ${nagesLibres.length ? `<br>🏊 Nage(s) enregistrée(s) : ${nagesLibres.length} · ${formatDuree(dureeNages * 60)}` : ""}
+    ${notes.length ? `<br>Ressenti : ${notes.join(", ")}` : ""}</div>`;
+}
+
+// Réévaluation hebdomadaire du badminton et de la natation
+function htmlBadminton(s) {
+  const cle = ecrireDate(s.date), actuel = s.badminton;
+  const opt = (v, t) => `<option value="${v}" ${actuel === v ? "selected" : ""}>${t}</option>`;
+  if (cfg?.badmintonAbsent) return "";
+  return `<label class="bad-semaine-wrap">🏸 Badminton cette semaine
+    <select class="bad-semaine" data-lundi="${cle}">
+      ${opt("aucun", "Aucun")}${opt("mardi", "Mardi")}${opt("jeudi", "Jeudi")}${opt("deux", "Mardi et jeudi")}
+    </select></label>`;
+}
+
+function htmlNatation(s) {
+  const cle = ecrireDate(s.date), explicite = Object.prototype.hasOwnProperty.call(natJoursSem, cle);
+  const joursAuto = s.jours.filter(j => j.type === "natation").map(j => j.date.getDay() === 0 ? 6 : j.date.getDay() - 1);
+  const actuel = explicite ? (Array.isArray(natJoursSem[cle]) ? natJoursSem[cle] : []) : null;
+  const noms = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
+  const choix = [];
+  for (let masque = 0; masque < 128; masque++) {
+    const jours = noms.map((_, i) => i).filter(i => masque & (1 << i));
+    if (!jours.length) continue;
+    const libelle = jours.length === 1 ? noms[jours[0]] : jours.length === 2 ? `${noms[jours[0]]} et ${noms[jours[1]].toLowerCase()}` : jours.slice(0,-1).map(i=>noms[i]).join(", ") + " et " + noms[jours[jours.length-1]].toLowerCase();
+    choix.push(`<option value="${jours.join(",")}" ${explicite && jours.join(",") === actuel.join(",") ? "selected" : ""}>${libelle}</option>`);
+  }
+  const autoSel = !explicite ? "selected" : "";
+  const aucunSel = explicite && !actuel.length ? "selected" : "";
+  const jourAutoLabel = joursAuto.length ? `Automatique (${joursAuto.length} séance${joursAuto.length>1?"s":""})` : "Automatique (aucune séance)";
+  return `<label class="nat-semaine-wrap">🏊 Natation cette semaine
+    <select class="nat-semaine" data-lundi="${cle}"><option value="auto" ${autoSel}>${jourAutoLabel}</option><option value="aucun" ${aucunSel}>Aucun jour</option>${choix.join("")}</select></label>`;
+}
+
+function natationActive() {
+  if (cfg?.natationActive === true) return true;
+  if (cfg?.natationActive === false) return false;
+  return Number(cfg?.natation) > 0 || Object.values(natSem).some(n => Number(n) > 0);
+}
+
+function htmlSemaine(s, i) {
+  let titre = `Semaine ${s.numero} / ${plan.length}`;
+  if (s.allege) titre += " (allégée)";
+  if (s.affutage && !s.estCourse) titre += " (affûtage)";
+  if (s.estCourse) titre += " 🎯";
+  const toutOuvert = s.jours.length > 0 && s.jours.every(j => ouverts.has(ecrireDate(j.date)));
+  return `<article class="semaine${s.estCourse ? " semaine-course" : ""}" data-s="${i}">
+    <h3>${titre} <span class="gris">Dès le ${formatDate(s.date)}</span></h3>
+    <button type="button" class="petit tout-deplier" aria-controls="jours-semaine-${i}" aria-expanded="${toutOuvert}">${toutOuvert ? "Tout replier" : "Tout déplier"}</button>
+    <div class="legende-sports">${cfg?.badmintonAbsent ? "" : '<span class="leg-badminton">🏸 Badminton · intense</span>'}${natationActive() ? '<span class="leg-natation">🏊 Natation · cardio</span>' : ""}</div>
+    ${htmlBadminton(s)}${natationActive() ? htmlNatation(s) : ""}${natationActive() && s.natationDemandee > s.jours.filter(j => j.type === "natation").length ? `<p class="alerte">Natation : ${s.jours.filter(j => j.type === "natation").length} séance(s) placée(s) sur ${s.natationDemandee} demandée(s), faute de jours libres respectant repos et espacement des efforts.</p>` : ""}${alerteIntensite(s)}${bilan(s)}<div class="jours-semaine" id="jours-semaine-${i}">${s.jours.map(j => htmlJour(j, s)).join("")}</div></article>`;
+}
+
+function afficher() {
+  if (!cfg) { $("export-calendrier").hidden = true; return; }
+  const maintenant = new Date();
+  plan = genererPlan(cfg, journal, maintenant, badSem, natSem, natJoursSem);
+  if (!plan.length) { $("export-calendrier").hidden = true; return; }
+  $("export-calendrier").hidden = false;
+  // Allonge le même cycle progressif pour absorber les retards, sans repousser
+  // une course cible. Deux semaines tampon réduisent le risque d'une file résiduelle.
+  const manques = Object.values(journal).filter(v => v?.manquee === true).length;
+  if (manques && !cfg.course && plan.length < 52) {
+    const longueur = Math.min(52, plan.length + manques + 2);
+    plan = genererPlan({ ...cfg, semaines: longueur }, journal, maintenant, badSem, natSem, natJoursSem);
+  }
+  reorganiserSeances(plan, journal, maintenant);
+  semaineVue = Math.min(Math.max(0, semaineVue), plan.length - 1);
+  $("plan").innerHTML = htmlSemaine(plan[semaineVue], semaineVue);
+  ["zone-progression", "navigation"].forEach(id => $(id).classList.remove("cache"));
+  $("prec").disabled = semaineVue === 0;
+  $("suiv").disabled = semaineVue === plan.length - 1;
+  majProgression();
+  afficherAujourdhui();
+}
+
+function afficherAujourdhui() {
+  const contenu = $("auj-contenu"), titre = $("titre-auj"); if (!contenu || !titre) return;
+  if (!cfg || !plan.length) { titre.textContent = "Aucun plan en cours"; contenu.innerHTML = `<p class="gris">Choisis un objectif et génère un plan pour commencer.</p>`; return; }
+  const date = ecrireDate(new Date()), jour = plan.flatMap(s => s.jours).find(j => ecrireDate(j.date) === date);
+  if (!jour) { titre.textContent = "Pas de séance aujourd'hui"; contenu.innerHTML = `<p class="gris">Repose-toi, la prochaine séance arrive bientôt.</p>`; return; }
+  const info = TYPES[jour.type], data = statutJour(jour);
+  titre.innerHTML = `${info.nom} <span class="gris">· ${jour.jour} ${formatDate(jour.date)}</span>`;
+  const nages = Object.entries(journal).filter(([k,v]) => v?.sportLibre === "natation" && k.split("|")[1] === date);
+  const forme=formeJour[date]||"normal"; const jourForme=applyFormeJour(date,forme,jour,false); const douleursAlert=alerteDouleur();
+  const douleursAuj=douleurs[jour.cle]||[];
+  contenu.innerHTML = `${douleursAlert?`<p class="alerte-douleur ${douleursAlert.niveau}" role="status" aria-live="polite">${esc(douleursAlert.message)}</p>`:""}<div class="forme-jour" role="group" aria-label="Forme du jour"><strong>Forme du jour</strong>${[["fatigue","Fatigué"],["normal","Normal"],["forme","En forme"]].map(([v,l])=>`<button type="button" class="petit choix-forme ${forme===v?"actif":""}" data-forme="${v}" aria-pressed="${forme===v}">${l}</button>`).join("")}<button type="button" class="petit" id="forme-reset">Réinitialiser</button>${forme==="fatigue"?'<span class="badge-forme">Séance allégée</span>':""}</div><p>${info.desc}</p>${info.effort ? `<p class="gris">Effort : ${info.effort}</p>` : ""}${TYPES_COURSE_A_PIED.has(jour.type) && Number.isInteger(Number(jour.dplus)) && Number(jour.dplus)>0 ? `<p class="perf">D+ prévu : ${Number(jour.dplus)} m <abbr title="Dénivelé positif cumulé">D+</abbr></p>` : ""}${jour.exos.length ? `<p><strong>${jour.exos.length} étapes · durée estimée ${formatDuree(jourForme.exos.reduce((t,e)=>t+e.duree,0))}${dureeReelle(data)==null?"":` · durée réelle ${dureeReelle(data)} min`}</strong></p>${htmlDureeReelle(jour,data,"auj-")}` : (TYPES_COURSE_A_PIED.has(jour.type) ? htmlDureeReelle(jour,data,"auj-") : "")}<div class="aujourdhui-boutons">${jour.exos.length ? `<button type="button" class="petit" id="auj-lancer">▶ Lancer la séance</button>` : ""}${jour.type !== "repos" ? `<button type="button" class="petit" id="auj-fait" ${data.fait ? "disabled" : ""}>${data.fait ? "✓ Faite" : "Marquer faite"}</button><button type="button" class="petit" id="auj-manquee" aria-pressed="${data.manquee === true}">${data.manquee ? "Annuler « Séance non réalisée »" : "Séance non réalisée"}</button>` : ""}<button type="button" class="petit" id="auj-etirements">🧘 Étirements${journalEtirements[date]?.fait ? " ✓" : ""}</button><button type="button" class="petit" id="auj-nage">🏊 J'ai nagé</button><button type="button" class="petit signaler-douleur" id="auj-douleur">Signaler une douleur</button></div>${data.manquee ? `<label class="raison-manquee">Raison<select class="raison-auj" data-date="${date}">${["", "Fatigue", "Manque de temps", "Blessure / douleur", "Météo", "Autre"].map(r => `<option value="${esc(r)}" ${data.raison === r ? "selected" : ""}>${r || "—"}</option>`).join("")}</select></label>` : ""}${data.manquee ? '<p class="badge-reportee">↪ Cette séance sera reportée au prochain créneau compatible.</p>' : ""}${data.fait?`<label class="rpe-saisie"><abbr title="Évaluation subjective de l’effort, de 1 à 10">RPE (1–10)</abbr><input type="number" min="1" max="10" step="1" inputmode="numeric" class="saisie-rpe" data-date="${date}" value="${esc(data.rpe)}" aria-label="RPE de la séance, de 1 à 10" aria-describedby="aide-rpe-${date}"><small id="aide-rpe-${date}">Évalue l’effort ressenti de 1 (très facile) à 10 (maximal).</small></label>`:""}${douleursAuj.map((x,i)=>`<p class="douleur-item">${esc(x.zone)} · ${x.intensite}/10${x.note?` · ${esc(x.note)}`:""} <button type="button" class="petit" data-auj-douleur-supprimer="${i}">Supprimer</button></p>`).join("")}${nages.length ? `<p class="nage-faite">🏊 ${nages.length} nage(s) enregistrée(s) aujourd'hui</p>` : ""}`;
+  $("auj-lancer")?.addEventListener("click",()=>ouvrir((formeJour[date]==="fatigue"?jourForme:jour).exos,jour));
+  contenu.querySelectorAll(".choix-forme").forEach(b=>b.addEventListener("click",()=>{applyFormeJour(date,b.dataset.forme,jour);afficherAujourdhui();}));
+  $("forme-reset")?.addEventListener("click",()=>{delete formeJour[date];sauverFormeDouleurs();afficherAujourdhui();});
+  contenu.querySelectorAll(".supprimer-douleur").forEach(b=>b.addEventListener("click",()=>supprimerDouleur(b.dataset.cle,Number(b.dataset.index))));
+  $("auj-fait")?.addEventListener("click",()=>{const e=entreeJour(jour); e.fait=true; e.manquee=false; sauverJournal(); toast("Séance marquée comme faite ✓","ok"); afficher();});
+  $("auj-manquee")?.addEventListener("click",()=>{const e=entreeJour(jour), annuler=e.manquee===true; e.manquee=!annuler; if(!annuler)e.fait=false; sauverJournal(); toast(annuler?"Statut « non réalisée » annulé.":"Séance marquée non réalisée ; elle sera reportée au prochain créneau compatible.","info"); afficher();});
+  contenu.addEventListener("change",e=>{if(e.target.matches(".raison-auj")){const entree=entreeJour(jour);entree.raison=e.target.value;sauverJournal();}});
+  $("auj-etirements")?.addEventListener("click",()=>{$("espace-etirements").hidden=false; $("espace-etirements").open=true; $("espace-etirements").scrollIntoView({behavior:"smooth"});});
+  $("auj-nage")?.addEventListener("click",()=>{$("nage-date").value=date; $("dialog-nage").showModal();});
+  $("auj-douleur")?.addEventListener("click",()=>ouvrirDialogDouleur(jour.cle,date));
+  contenu.querySelectorAll("[data-auj-douleur-supprimer]").forEach(b=>b.addEventListener("click",()=>supprimerDouleur(jour.cle,Number(b.dataset.aujDouleurSupprimer))));
+}
+function ouvrirDialogDouleur(cle,date){const dlg=$("dialog-douleur"); if(!dlg?.showModal)return; $("douleur-cle").value=cle; $("douleur-date").value=date; $("douleur-note").value=""; dlg.showModal();}
+function supprimerDouleur(cle,index){if(!Array.isArray(douleurs[cle]))return; douleurs[cle].splice(index,1); if(!douleurs[cle].length)delete douleurs[cle]; sauverFormeDouleurs(); afficher();}
+function configTabs() {
+  document.querySelectorAll("#tabs [data-tab]").forEach(b=>b.addEventListener("click",()=>{
+    document.querySelectorAll("#tabs [data-tab]").forEach(x=>{x.classList.toggle("actif",x===b);x.setAttribute("aria-current",x===b?"page":"false");});
+    const cible={auj:"vue-aujourdhui",semaine:"plan",dashboard:"dashboard",comptes:"comptes",hiit:"vue-hiit"}[b.dataset.tab];
+    if(b.dataset.tab==="comptes") $("comptes").open=true; if(b.dataset.tab==="dashboard") $("dashboard").open=true;
+    document.getElementById(cible)?.scrollIntoView({behavior:"smooth",block:"start"});
+  }));
+  $("auj-aller-semaine")?.addEventListener("click",()=>{allerAujourdhui();ouverts.add(ecrireDate(new Date()));afficher();document.querySelector('#tabs [data-tab="semaine"]')?.click();});
+  $("auj-ouvrir-reglages")?.addEventListener("click",()=>{$("reglages").open=true;$("reglages").scrollIntoView({behavior:"smooth"});});
+}
+function configEtirementsNavigation() {
+  const maj=()=>{const lundi=debutSemaineEtirements(),dim=new Date(lundi);dim.setDate(dim.getDate()+6);$("etire-semaine-label").textContent=`${formatDate(lundi)} → ${formatDate(dim)}`;};
+  $("etire-semaine-prec")?.addEventListener("click",()=>{const d=lireDate(dateFocusEtirements);d.setDate(d.getDate()-7);dateFocusEtirements=ecrireDate(d);afficherEtirements();maj();});
+  $("etire-semaine-suiv")?.addEventListener("click",()=>{const d=lireDate(dateFocusEtirements);d.setDate(d.getDate()+7);dateFocusEtirements=ecrireDate(d);afficherEtirements();maj();}); maj();
+}
+
+// ===== PARTAGE =====
+async function partager(j) {
+  const reelle = dureeReelle(statutJour(j));
+  const texte = `Séance faite : ${TYPES[j.type].nom}, le ${formatDate(j.date)}${reelle == null ? "" : ` · durée réelle ${reelle} min`} 💪`;
+  try {
+    if (navigator.share) await navigator.share({ text: texte });
+    else { await navigator.clipboard.writeText(texte); toast("Texte copié : colle-le dans un message.", "ok"); }
+  } catch (err) {
+    if (err.name !== "AbortError") toast("Partage impossible sur cet appareil.", "erreur");
+  }
+}
+
+function allerAujourdhui() {
+  if (!cfg?.debut) return;
+  const jours = ecartJours(lireDate(cfg.debut), lireDate(ecrireDate(new Date())));
+  semaineVue = Math.max(0, Math.floor(jours / 7));
+}
+
+// ===== RÉGLAGES =====
+const CHAMPS = ["semaines", "niveau", "course", "badminton", "repos", "distance", "distRef", "chrono", "denivele"];
+function appliquerReglages(r) {
+  CHAMPS.forEach(id => { if (r[id] !== undefined) $(id).value = id === "distance" && r[id] === "" ? "general" : r[id]; });
+  $("badmintonAbsent").checked = r.badmintonAbsent === true;
+  majBadminton();
+  $("natationActive").checked = r.natationActive === true || (r.natationActive == null && (Number(r.natation) > 0 || Object.values(natSem).some(n => Number(n) > 0)));
+  if (Array.isArray(r.materiel)) document.querySelectorAll("[name=materiel]").forEach(c => c.checked = r.materiel.includes(c.value));
+}
+function majBadminton() {
+  const absent = $("badmintonAbsent").checked;
+  $("badminton").disabled = absent;
+  const globalWrap = $("badminton-wrap");
+  if (globalWrap) globalWrap.hidden = absent;
+  document.querySelectorAll(".bad-semaine-wrap").forEach(w => {
+    w.hidden = absent;
+    const select = w.querySelector(".bad-semaine");
+    if (select) select.disabled = absent;
+  });
+  majRepos();
+}
+function majRepos() {
+  const pris = $("badmintonAbsent").checked ? [] : ({ mardi: [1], jeudi: [3], deux: [1, 3], aucun: [] }[$("badminton").value] || []);
+  [...$("repos").options].forEach(o => o.disabled = pris.includes(Number(o.value)));
+  if (pris.includes(Number($("repos").value))) $("repos").value = "4";
+}
+function generer() {
+  try {
+  const r = {}; CHAMPS.forEach(id => { r[id] = $(id).value; });
+  if (!r.distance || !["general", ...Object.keys(OBJECTIFS)].includes(r.distance) || !["debutant", "intermediaire", "avance"].includes(r.niveau) || (!r.course && !String(r.semaines).trim())) {
+    $("message").textContent = "Choisis un objectif (y compris Forme générale), un niveau et une date de course ou une durée avant de générer.";
+    return;
+  }
+  if (r.distance === "general") r.distance = "";
+  r.badmintonAbsent = $("badmintonAbsent").checked;
+  r.natationActive = $("natationActive").checked;
+  const cal = calendrier(parseInt(r.semaines, 10), r.course, new Date(), $("recommencer").checked ? null : cfg?.debut);
+  if (cal.erreur) { $("message").textContent = cal.erreur; return; }
+  const avis = [];
+  if (!r.course && String(cal.semaines) !== r.semaines.trim())
+    avis.push(`Durée ajustée à ${cal.semaines} semaines : choisis un nombre entre 1 et 52.`);
+  const obj = OBJECTIFS[r.distance];
+  if (obj && cal.semaines < obj.semaines) avis.push(`Pour cette distance, ${obj.semaines} semaines au moins sont conseillées. Avec moins, vise surtout à finir sans te blesser, ou reporte l'objectif.`);
+  if ((r.distance === "42.195" || obj?.trail) && r.niveau === "debutant") avis.push("Cette distance en niveau débutant est très exigeante : demande un avis médical et envisage d'abord un 10 km ou un semi.");
+  if (obj?.trail) avis.push("Trail long : prévois du dénivelé et une base d'endurance solide. Le plan ne remplace pas un suivi médical et un entraîneur.");
+  if (r.chrono.trim() && !allures(r.distRef, r.chrono, r.distance)) avis.push("Chrono non reconnu : écris par exemple 28:30 ou 1:02:00.");
+  $("message").textContent = avis.join(" ");
+  $("semaines").value = cal.semaines;
+  const debut = ecrireDate(cal.debut);
+  const memeRepartition = cfg && ["niveau", "badminton", "badmintonAbsent", "natationActive", "repos", "distance"].every(k => String(cfg[k]) === r[k]) && cfg.debut === debut;
+  cfg = { ...r, semaines: cal.semaines, repos: Number(r.repos), debut,
+    materiel: [...document.querySelectorAll("[name=materiel]:checked")].map(c => c.value),
+    echanges: memeRepartition ? cfg.echanges || [] : [] };
+  $("recommencer").checked = false;
+  ecrire(CLE_REGLAGES, cfg);
+  allerAujourdhui();
+  afficher();
+  window.dispatchEvent(new Event("plan-data-changed"));
+  $("reglages").open = false;
+  if ($("zone-progression").scrollIntoView) $("zone-progression").scrollIntoView({ behavior: "smooth" });
+  } catch (err) {
+    console.error("Erreur lors de la génération du plan :", err);
+    $("message").textContent = "Impossible de générer le plan : " + (err && err.message ? err.message : "erreur inattendue.");
+  }
+}
+
+// ===== MINUTEUR =====
+const m = { exos: [], i: 0, reste: 0, fin: 0, id: null, audioCtx: null, verrou: null, debutSession: 0, seance: null, declencheur: null };
+function bip() {
+  navigator.vibrate?.(200);
+  if (!m.audioCtx) return;
+  const t = m.audioCtx.currentTime, o = m.audioCtx.createOscillator(), g = m.audioCtx.createGain();
+  o.connect(g); g.connect(m.audioCtx.destination); o.frequency.value = 880;
+  g.gain.setValueAtTime(0.001, t); g.gain.exponentialRampToValueAtTime(0.3, t + 0.02);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+  o.start(); o.stop(t + 0.26);
+}
+function dessiner() {
+  const e = m.exos[m.i], s = m.exos[m.i + 1];
+  if (!e) return;
+  const r = Math.max(0, Math.ceil(m.reste / 1000));
+  $("m-temps").textContent = e.manuel ? e.objectif : `${Math.floor(r / 60)}:${String(r % 60).padStart(2, "0")}`;
+  $("m-exo").textContent = e.nom + (e.tour ? ` (tour ${e.tour})` : "");
+  $("m-info").textContent = !e.manuel && e.objectif?.includes("côté") ? "Change de côté à mi-temps" : "";
+  $("m-suivant").textContent = s ? `Ensuite : ${s.nom}` : "Dernière étape";
+  $("m-pause").textContent = m.id ? "Pause" : "Reprendre";
+  $("m-pause").hidden = !!e.manuel;
+  $("m-passer").textContent = e.manuel ? "Terminé ✓" : "Passer";
+}
+function pause() {
+  if (m.id) m.reste = m.fin - Date.now();
+  clearInterval(m.id); m.id = null;
+}
+function demarrer() {
+  if (!m.exos[m.i] || m.exos[m.i].manuel) { dessiner(); return; }
+  m.fin = Date.now() + m.reste;
+  m.id = setInterval(() => {
+    m.reste = m.fin - Date.now();
+    if (m.reste <= 0) { bip(); suivant(); } else dessiner();
+  }, 250);
+  dessiner();
+}
+function enregistrerTempsMinuteur() {
+  if (!m.debutSession || !m.seance) return;
+  const data = entreeJour(m.seance);
+  if (data.dureeReelleManuelle !== true) {
+    data.dureeReelleMinutes = Math.min(600, Math.max(0, Math.round((Date.now() - m.debutSession) / 60000)));
+    sauverJournal();
+  }
+  m.debutSession = 0;
+}
+function suivant() {
+  pause();
+  if (m.i + 1 >= m.exos.length) {
+    enregistrerTempsMinuteur();
+    afficher();
+    $("m-exo").textContent = "Séance terminée 👏";
+    ["m-temps", "m-info", "m-suivant"].forEach(id => $(id).textContent = "");
+    $("m-pause").hidden = $("m-passer").hidden = true;
+    return;
+  }
+  m.i++; m.reste = m.exos[m.i].duree * 1000; demarrer();
+}
+async function verrouiller() {
+  try { m.verrou = await navigator.wakeLock?.request("screen"); } catch { /* facultatif */ }
+}
+function ouvrir(exos, seance = null) {
+  pause();
+  m.declencheur = document.activeElement;
+  m.seance = seance;
+  m.debutSession = Date.now();
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (Ctx && !m.audioCtx) m.audioCtx = new Ctx();
+  m.audioCtx?.resume();
+  Object.assign(m, { exos, i: 0, reste: exos[0].duree * 1000 });
+  $("m-passer").hidden = false;
+  $("minuteur").classList.remove("cache");
+  $("minuteur").focus();
+  demarrer(); verrouiller();
+}
+function fermer() {
+  pause(); enregistrerTempsMinuteur(); $("minuteur").classList.add("cache");
+  m.verrou?.release(); m.verrou = null;
+  if (m.declencheur?.isConnected) m.declencheur.focus();
+  m.declencheur = null;
+}
+
+function afficherNagesLibres() {
+  const el = $("nage-libre-liste"); if (!el) return;
+  const items = Object.entries(journal).filter(([, v]) => v && v.sportLibre === "natation").sort(([a], [b]) => b.localeCompare(a));
+  el.innerHTML = items.length ? `<ul class="nage-libre-items">${items.map(([cle, v]) => {
+    const date = cle.split("|")[1];
+    const distance = Number(v.distanceMetres) > 0 ? ` · ${esc(v.distanceMetres)} m` : "";
+    return `<li><span><strong>${esc(formatDate(lireDate(date)))}</strong> · ${esc(v.dureeMinutes)} min${distance}</span><button type="button" class="petit" data-supprimer-nage="${esc(cle)}" aria-label="Supprimer la séance du ${esc(formatDate(lireDate(date)))}">Supprimer</button></li>`;
+  }).join("")}</ul>` : `<p class="gris">Aucune séance de natation libre enregistrée.</p>`;
+}
+
+// ===== ÉTIREMENTS (suivi et minuteur indépendants du sport) =====
+let dateFocusEtirements = ecrireDate(new Date());
+function debutSemaineEtirements(dateStr = dateFocusEtirements) {
+  const d=lireDate(dateStr); d.setHours(0,0,0,0); d.setDate(d.getDate()-((d.getDay()+6)%7)); return d;
+}
+function afficherEtirements() {
+  const zone=$("espace-etirements"); if(!zone)return;
+  $("etirements-objectif").textContent="Choisis une séance (durée et zone), lance le guidage puis coche « Fait » pour la date sélectionnée.";
+  const lundi=debutSemaineEtirements(dateFocusEtirements), noms=["Lundi","Mardi","Mercredi","Jeudi","Vendredi","Samedi","Dimanche"], lib=window.BibliothequeEtirements;
+  $("etirements-semaine").innerHTML=noms.map((nom,i)=>{
+    const date=new Date(lundi); date.setDate(date.getDate()+i); const cle=ecrireDate(date), r=journalEtirements[cle]||{}, options=lib.seances.map((s,k)=>{const zones=[...new Set(lib.postures.filter(p=>s.ids.includes(p.id)).map(p=>p.zone))].join(", ");return `<option value="${k}" ${String(r.seance??0)===String(k)?"selected":""}>${esc(s.nom)} · ${Math.round(lib.total(s)/60)} min · ${esc(zones)}</option>`;}).join("");
+    return `<article class="etirement-jour" data-date="${cle}"><h3>${nom} <small>${formatDate(date)}</small></h3><label>Séance<select class="etirement-type" data-date="${cle}">${options}</select></label><button class="petit lancer-etirements" type="button" data-date="${cle}">▶ Démarrer guidage</button><label class="ligne etirement-fait"><input type="checkbox" class="etirement-coche" data-date="${cle}" ${r.fait?"checked":""}> Fait</label><label>Durée réelle (minutes)<input class="etirement-duree" type="number" min="0" max="240" step="1" inputmode="numeric" value="${r.dureeMinutes==null?"":esc(r.dureeMinutes)}" data-date="${cle}" placeholder="ex. 10"></label></article>`;
+  }).join("");
+}
+function enregistrerEtirement(date, patch) {
+  const old=journalEtirements[date]&&typeof journalEtirements[date]==="object"?journalEtirements[date]:{};
+  journalEtirements[date]={...old,...patch};
+  ecrire(CLE_ETIREMENTS,journalEtirements);
+}
+const minuteurEtirements={steps:[],i:0,left:0,timer:null,declencheur:null};
+function afficherEtapeEtirement() {
+  const st=minuteurEtirements.steps[minuteurEtirements.i]; if(!st){fermerMinuteurEtirement();return;}
+  $("etire-titre").textContent=`${st.nom}${st.cote?" — "+st.cote:""}`;
+  $("etire-zone").textContent=st.zone;
+  $("etire-consigne").textContent=st.consigne+(st.dynamique?" Mouvement doux et continu, sans maintien forcé.":"");
+  $("etire-temps").textContent=`${Math.floor(minuteurEtirements.left/60)}:${String(minuteurEtirements.left%60).padStart(2,"0")}`;
+  $("etire-etape").textContent=`Étape ${minuteurEtirements.i+1} / ${minuteurEtirements.steps.length}`;
+  $("etire-pause").textContent=minuteurEtirements.timer?"Pause":"Reprendre";
+}
+function lancerMinuteurEtirement(steps) { clearInterval(minuteurEtirements.timer); minuteurEtirements.declencheur=document.activeElement; Object.assign(minuteurEtirements,{steps,i:0,left:steps[0]?.duree||0,timer:null}); $("minuteur-etirements").hidden=false; $("minuteur-etirements").focus(); document.body.classList.add("etirement-en-cours"); afficherEtapeEtirement(); minuteurEtirements.timer=setInterval(()=>{if(--minuteurEtirements.left<=0){if(++minuteurEtirements.i>=minuteurEtirements.steps.length)fermerMinuteurEtirement();else minuteurEtirements.left=minuteurEtirements.steps[minuteurEtirements.i].duree;} if(!$("minuteur-etirements").hidden)afficherEtapeEtirement();},1000); afficherEtapeEtirement(); }
+function fermerMinuteurEtirement(){clearInterval(minuteurEtirements.timer);minuteurEtirements.timer=null;$("minuteur-etirements").hidden=true;document.body.classList.remove("etirement-en-cours");if(minuteurEtirements.declencheur?.isConnected)minuteurEtirements.declencheur.focus();minuteurEtirements.declencheur=null;}
+function configEtirementsUI() {
+  $("etirements-semaine").addEventListener("change",e=>{
+    const date=e.target.dataset.date; if(!date)return;
+    if(e.target.matches(".etirement-type")) enregistrerEtirement(date,{seance:Number(e.target.value)});
+    if(e.target.matches(".etirement-coche")) { enregistrerEtirement(date,{fait:e.target.checked}); requestAnimationFrame(() => { afficher(); afficherEtirements(); }); }
+  });
+  $("etirements-semaine").addEventListener("input",e=>{if(e.target.matches(".etirement-duree")){const v=e.target.value; if(v===""||(+v>=0&&+v<=240))enregistrerEtirement(e.target.dataset.date,{dureeMinutes:v===""?null:Number(v)});}});
+  $("etirements-semaine").addEventListener("click",e=>{const b=e.target.closest(".lancer-etirements");if(!b)return;const sel=document.querySelector(`.etirement-type[data-date="${b.dataset.date}"]`), routine=window.BibliothequeEtirements.seances[Number(sel.value)];lancerMinuteurEtirement(window.BibliothequeEtirements.etapes(routine));});
+  $("etire-pause").addEventListener("click",()=>{if(minuteurEtirements.timer){clearInterval(minuteurEtirements.timer);minuteurEtirements.timer=null;}else minuteurEtirements.timer=setInterval(()=>{if(--minuteurEtirements.left<=0){if(++minuteurEtirements.i>=minuteurEtirements.steps.length)fermerMinuteurEtirement();else minuteurEtirements.left=minuteurEtirements.steps[minuteurEtirements.i].duree;}if(!$("minuteur-etirements").hidden)afficherEtapeEtirement();},1000);afficherEtapeEtirement();});
+  $("etire-suivant").addEventListener("click",()=>{if(++minuteurEtirements.i>=minuteurEtirements.steps.length)fermerMinuteurEtirement();else{minuteurEtirements.left=minuteurEtirements.steps[minuteurEtirements.i].duree;afficherEtapeEtirement();}});
+  $("etire-fermer").addEventListener("click",fermerMinuteurEtirement);
+}
+
+// ===== INITIALISATION =====
+document.addEventListener("DOMContentLoaded", () => {
+  journal = lireJournal();
+  formeJour=nettoyerFormeJour(objetSain(lire(CLE_FORME,{})));
+  ecrire(CLE_FORME,formeJour);
+  douleurs=nettoyerDouleurs(objetSain(lire(CLE_DOULEURS,{})));
+  if (!Object.keys(journal).length) { // reprend les séances cochées de l'ancienne version
+    const anciennes = lire("planEntrainementFaites", []);
+    if (Array.isArray(anciennes)) anciennes.forEach(c => { journal[c] = { fait: true }; });
+  }
+  badSem = objetSain(lire(CLE_BAD, {}));
+  natSem = objetSain(lire(CLE_NAT, {}));
+  natJoursSem = objetSain(lire(CLE_NAT_JOURS, {}));
+  journalEtirements = objetSain(lire(CLE_ETIREMENTS, {}));
+
+  const sauvegarde = lire(CLE_REGLAGES, null);
+  const onboardingDone = localStorage.getItem("multisportOnboardingDone") === "true";
+  const afficherAide = !sauvegarde && !onboardingDone;
+  if (sauvegarde && !onboardingDone) localStorage.setItem("multisportOnboardingDone", "true");
+  const aide = $("onboarding");
+  if (aide) aide.hidden = !afficherAide;
+  if (sauvegarde) appliquerReglages(configSaine(sauvegarde));
+  majRepos();
+  if (sauvegarde && configSaine(sauvegarde).debut) {
+    cfg = configSaine(sauvegarde);
+    $("reglages").open = false;
+    allerAujourdhui(); afficher();
+  }
+
+  const onboardingEtapes = [$("onboarding-etape-1"), $("onboarding-etape-2"), $("onboarding-etape-3")];
+  function allerEtapeAide(index) {
+    onboardingEtapes.forEach((el,i)=>el.hidden=i!==index);
+    $("onboarding-etape").textContent=`Étape ${index+1} sur 3 · ${["Choisis ton objectif.","Choisis ton niveau.","Indique ton échéance ou la durée."][index]}`;
+  }
+  function fermerAide(markDone=true) { $("onboarding").hidden=true; if(markDone)localStorage.setItem("multisportOnboardingDone","true"); }
+  $("onboarding-suivant-1").addEventListener("click",()=>{const v=$("onboarding-objectif").value;if(!v){$("onboarding-objectif").focus();return;} $("distance").value=v==="general"?"general":v;allerEtapeAide(1);$("onboarding-niveau").focus();});
+  $("onboarding-retour-2").addEventListener("click",()=>allerEtapeAide(0));
+  $("onboarding-suivant-2").addEventListener("click",()=>{const v=$("onboarding-niveau").value;if(!v){$("onboarding-niveau").focus();return;} $("niveau").value=v;allerEtapeAide(2);$("onboarding-echeance").focus();});
+  $("onboarding-retour-3").addEventListener("click",()=>allerEtapeAide(1));
+  $("onboarding-echeance").addEventListener("change",()=>{$("course").value=$("onboarding-echeance").value;});
+  $("onboarding-semaines").addEventListener("input",()=>{$("semaines").value=$("onboarding-semaines").value;});
+  $("onboarding-generer").addEventListener("click",()=>{
+    const obj=$("onboarding-objectif").value, lvl=$("onboarding-niveau").value, course=$("onboarding-echeance").value, sem=$("onboarding-semaines").value.trim();
+    if(!obj||!lvl||(!course&&!sem)){ $("onboarding-etape").textContent="Complète les trois étapes, puis indique une date ou une durée avant la génération.";return; }
+    $("distance").value=obj==="general"?"general":obj; $("niveau").value=lvl; $("course").value=course;
+    if(sem)$("semaines").value=sem;
+    fermerAide(); $("reglages").open=true; generer();
+  });
+  $("onboarding-fermer").addEventListener("click",()=>fermerAide());
+  $("relancer-aide").addEventListener("click",()=>{fermerAide(false); localStorage.removeItem("multisportOnboardingDone");$("onboarding").hidden=false;allerEtapeAide(0);$("onboarding-objectif").focus();});
+  document.addEventListener("keydown",e=>{
+    const min=$("minuteur"), etire=$("minuteur-etirements");
+    if(e.key==="Escape") {
+      if(!min.classList.contains("cache")) { e.preventDefault(); fermer(); }
+      else if(!etire.hidden) { e.preventDefault(); fermerMinuteurEtirement(); }
+      return;
+    }
+    if(e.key!=="Tab")return;
+    const modal=!min.classList.contains("cache")?min:(!etire.hidden?etire:null);
+    if(!modal)return;
+    const focusableSelector = 'button:not(:disabled):not([hidden]), a[href], input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+    const controls = [...modal.querySelectorAll(focusableSelector)].filter(x => x.getClientRects().length > 0);
+    if(!controls.length){e.preventDefault();modal.focus();return;}
+    const first=controls[0],last=controls[controls.length-1];
+    if(e.shiftKey&&(document.activeElement===first||document.activeElement===modal)){e.preventDefault();last.focus();}
+    else if(!e.shiftKey&&(document.activeElement===last||document.activeElement===modal)){e.preventDefault();first.focus();}
+  });
+  $("badminton").addEventListener("change", majRepos);
+  configEtirementsUI();
+  $("douleur-annuler").addEventListener("click",()=>$("dialog-douleur").close());
+  $("dialog-douleur-form").addEventListener("submit",e=>{e.preventDefault();const dlg=$("dialog-douleur"),cle=$("douleur-cle").value,date=$("douleur-date").value,zone=$("douleur-zone").value,intensite=Number($("douleur-intensite").value),note=$("douleur-note").value.trim();if(!zone||!Number.isInteger(intensite)||intensite<1||intensite>10||note.length>200)return; (douleurs[cle]??=[]).push({date,zone,intensite,note});sauverFormeDouleurs();dlg.close();afficher();afficherAujourdhui();});
+  [$("plan"),$("auj-contenu")].filter(Boolean).forEach(zone=>zone.addEventListener("change",e=>{if(!e.target.matches(".saisie-rpe"))return;const j=plan.flatMap(s=>s.jours).find(x=>ecrireDate(x.date)===e.target.dataset.date);if(!j)return;const n=Number(e.target.value);if(e.target.value==="")delete entreeJour(j).rpe;else if(Number.isInteger(n)&&n>=1&&n<=10)entreeJour(j).rpe=n;sauverJournal();window.dispatchEvent(new Event("plan-data-changed"));}));
+  configTabs(); configEtirementsNavigation(); afficherAujourdhui();
+  window.addEventListener("plan-data-changed",()=>{clearTimeout(window.__aujT);window.__aujT=setTimeout(afficherAujourdhui,200);});
+  [$("comptes"), $("reglages"), $("espace-etirements")].forEach(section => {
+    const titre = section?.querySelector(":scope > summary");
+    if (!titre) return;
+    const synchroniser = () => titre.setAttribute("aria-expanded", String(section.open));
+    synchroniser();
+    section.addEventListener("toggle", synchroniser);
+  });
+  $("badmintonAbsent").addEventListener("change", majBadminton);
+  $("generer").addEventListener("click", generer);
+  $("prec").addEventListener("click", () => { semaineVue--; afficher(); });
+  $("suiv").addEventListener("click", () => { semaineVue++; afficher(); });
+  $("auj").addEventListener("click", () => { allerAujourdhui(); afficher(); });
+  $("imprimer").addEventListener("click", () => window.print());
+  $("m-pause").addEventListener("click", () => { if (m.id) { pause(); dessiner(); } else demarrer(); });
+  $("m-passer").addEventListener("click", suivant);
+  $("m-fermer").addEventListener("click", fermer);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && !$("minuteur").classList.contains("cache")) verrouiller();
+  });
+
+  const contexte = el => {
+    const bloc = el.closest(".jour");
+    const s = plan[semaineVue];
+    if (!bloc || !s) return { s: null, j: null };
+    return { s, j: s.jours.find(j => ecrireDate(j.date) === bloc.dataset.date) };
+  };
+
+  $("plan").addEventListener("toggle", e => {
+    const d = e.target.dataset?.date;
+    if (d) { e.target.open ? ouverts.add(d) : ouverts.delete(d); mettreAJourBoutonsTout(); }
+  }, true);
+  function mettreAJourBoutonsTout() {
+    document.querySelectorAll("#plan .semaine").forEach(article=>{
+      const jours=[...article.querySelectorAll(".jour")], tous=jours.length>0&&jours.every(j=>j.open), bouton=article.querySelector(".tout-deplier");
+      if(bouton){bouton.textContent=tous?"Tout replier":"Tout déplier";bouton.setAttribute("aria-expanded",String(tous));}
+    });
+  }
+
+  $("plan").addEventListener("click", e => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.matches(".tout-deplier")) {
+      const groupe=$(b.getAttribute("aria-controls")), jours=[...(groupe?.querySelectorAll(".jour")||[])], ouvrir=!(jours.length&&jours.every(j=>j.open));
+      jours.forEach(j=>{j.open=ouvrir;const date=j.dataset.date;if(ouvrir)ouverts.add(date);else ouverts.delete(date);});
+      b.textContent=ouvrir?"Tout replier":"Tout déplier";b.setAttribute("aria-expanded",String(ouvrir));return;
+    }
+    if (b.matches(".signaler-douleur")) { ouvrirDialogDouleur(b.dataset.cle,b.dataset.date); return; }
+    if (b.matches(".supprimer-douleur")) { supprimerDouleur(b.dataset.cle,Number(b.dataset.index)); return; }
+    if (b.matches("[data-supprimer-nage]")) { delete journal[b.dataset.supprimerNage]; sauverJournal(); afficher(); afficherNagesLibres(); return; }
+    if (b.matches(".ouvrir-etirements")) {
+      dateFocusEtirements = b.dataset.dateEtirements;
+      const zone = $("espace-etirements"); zone.hidden = false; zone.open = true; afficherEtirements();
+      requestAnimationFrame(() => document.querySelector(`.etirement-jour[data-date="${dateFocusEtirements}"]`)?.scrollIntoView({behavior:"smooth",block:"center"}));
+      return;
+    }
+    if (b.matches(".j-ai-nage")) {
+      const form = $("form-nage-libre"), dateInput = $("nage-date");
+      dateInput.value = b.dataset.dateNage; $("nage-duree").value = ""; $("nage-distance").value = "";
+      const modal = $("dialog-nage");
+      if (modal?.showModal) modal.showModal(); else { modal?.setAttribute("open", ""); form?.scrollIntoView({behavior:"smooth",block:"center"}); $("nage-duree").focus(); }
+      return;
+    }
+    const { j } = contexte(b);
+    if (!j) return;
+    if (b.matches(".lancer")) ouvrir(j.exos, j);
+    if (b.matches(".partager")) partager(j);
+    if (b.matches(".note")) { entreeJour(j).ressenti = b.dataset.note; sauverJournal(); afficher(); }
+    if (b.matches(".changer")) {
+      const base = b.dataset.base;
+      const presents = j.exos.filter(x => x.id && x.base !== base).map(x => x.id);
+      const actuel = j.exos.find(x => x.base === base)?.id;
+      const origine = trouverExo(base);
+      const liste = [origine, ...alternatives(origine, cfg.materiel, NIVEAUX[cfg.niveau].max)]
+        .filter(x => !presents.includes(x.id));
+      if (liste.length < 2) { toast("Aucune autre alternative avec ton matériel et ton niveau.", "erreur"); return; }
+      const suivantExo = liste[(liste.findIndex(x => x.id === actuel) + 1) % liste.length];
+      (entree(j.cle).remplacements ??= {})[base] = suivantExo.id;
+      sauverJournal(); afficher();
+    }
+  });
+
+  function enregistrerDureeManuelle(input, rafraichir = true) {
+    const date = input.dataset.date;
+    const j = plan.flatMap(s => s.jours).find(x => ecrireDate(x.date) === date);
+    if (!j) return;
+    const raw = input.value.trim(), data = entreeJour(j);
+    if (raw === "") { delete data.dureeReelleMinutes; delete data.dureeReelleManuelle; }
+    else {
+      const n = Number(raw);
+      if (!Number.isInteger(n) || n < 0 || n > 600) {
+        input.setCustomValidity("Saisis une durée entière de 0 à 600 minutes."); input.reportValidity(); return;
+      }
+      input.setCustomValidity(""); data.dureeReelleMinutes = n; data.dureeReelleManuelle = true;
+    }
+    sauverJournal();
+    if (rafraichir) requestAnimationFrame(() => afficher());
+  }
+  function enregistrerDplusManuel(input, rafraichir = true) {
+    const date = input.dataset.date, j = plan.flatMap(s => s.jours).find(x => ecrireDate(x.date) === date);
+    if (!j || !TYPES_COURSE_A_PIED.has(j.type)) return;
+    const raw = input.value.trim(), data = entreeJour(j);
+    if (raw === "") delete data.dplus;
+    else {
+      const n = Number(raw);
+      if (!Number.isInteger(n) || n < 0 || n > 9999) {
+        input.setCustomValidity("Saisis un nombre entier de 0 à 9 999 mètres."); input.reportValidity(); return;
+      }
+      input.setCustomValidity(""); data.dplus = n;
+    }
+    sauverJournal();
+    if (rafraichir) requestAnimationFrame(() => afficher());
+  }
+  [$("plan"), $("auj-contenu")].filter(Boolean).forEach(zone => {
+    zone.addEventListener("click", e => {
+      const b = e.target.closest(".enregistrer-duree,.effacer-duree,.enregistrer-dplus,.effacer-dplus"); if (!b) return;
+      const estDplus = b.matches(".enregistrer-dplus,.effacer-dplus");
+      const input = zone.querySelector(`.${estDplus ? "dplus-reel-input" : "duree-reelle-input"}[data-date="${b.dataset.date}"]`); if (!input) return;
+      if (b.matches(".effacer-duree,.effacer-dplus")) input.value = "";
+      if (estDplus) enregistrerDplusManuel(input); else enregistrerDureeManuelle(input);
+    });
+    zone.addEventListener("change", e => { if (e.target.matches(".duree-reelle-input")) enregistrerDureeManuelle(e.target); if(e.target.matches(".dplus-reel-input")) enregistrerDplusManuel(e.target); });
+    zone.addEventListener("focusout", e => { if (e.target.matches(".duree-reelle-input")) enregistrerDureeManuelle(e.target); if(e.target.matches(".dplus-reel-input")) enregistrerDplusManuel(e.target); });
+  });
+
+  $("plan").addEventListener("input", e => {
+    if (e.target.matches(".dplus-reel-input")) { enregistrerDplusManuel(e.target, false); return; }
+    const { champ, k } = e.target.dataset;
+    if (!champ) return;
+    const { j } = contexte(e.target);
+    if (!j) return;
+    const v = ((entree(j.cle).saisies ??= {})[k] ??= {});
+    v[champ] = champ === "coche" ? e.target.checked : e.target.value;
+    sauverJournal();
+  });
+
+  $("plan").addEventListener("change", e => {
+    if (e.target.matches(".raison")) { const date=e.target.dataset.date; const cle=Object.keys(journal).find(k=>k.startsWith(`${date}|`)&&(journal[k]?.manquee||journal[k]?.fait)); if(cle){journal[cle]={...journal[cle],raison:e.target.value};sauverJournal();} }
+    if (e.target.matches(".seance-faite,.seance-manquee")) {
+      // Les contrôles sont traités uniquement sur change (pas aussi sur click) : le label
+      // natif reste responsable du basculement, notamment sur iOS/tactile.
+      const { j } = contexte(e.target);
+      if (!j) return;
+      const data = entreeJour(j);
+      if (e.target.matches(".seance-faite")) {
+        data.fait = e.target.checked;
+        if (e.target.checked) data.manquee = false;
+      } else {
+        data.manquee = e.target.checked;
+        if (e.target.checked) data.fait = false;
+      }
+      sauverJournal();
+      // Le remplacement du DOM pendant l'activation native d'un label peut faire
+      // perdre l'état visuel du contrôle sur Safari iOS. Enregistrer d'abord, repeindre
+      // à la frame suivante, après la fin de l'activation native.
+      requestAnimationFrame(() => afficher());
+    }
+    if (e.target.matches(".echanger") && e.target.value) {
+      const { j } = contexte(e.target);
+      if (!j) return;
+      cfg.echanges = [...(cfg.echanges || []), [ecrireDate(j.date), e.target.value]];
+      ecrire(CLE_REGLAGES, cfg); afficher();
+    }
+    if (e.target.matches(".bad-semaine")) {
+      badSem[e.target.dataset.lundi] = e.target.value;
+      ecrire(CLE_BAD, badSem);
+      afficher();
+    }
+    if (e.target.matches(".nat-semaine")) {
+      const cle = e.target.dataset.lundi, valeur = e.target.value;
+      if (valeur === "auto") delete natJoursSem[cle];
+      else natJoursSem[cle] = valeur === "aucun" ? [] : valeur.split(",").map(Number).filter(n => Number.isInteger(n) && n >= 0 && n <= 6);
+      ecrire(CLE_NAT_JOURS, natJoursSem);
+      afficher();
+    }
+    window.dispatchEvent(new Event("plan-data-changed"));
+  });
+
+  // Impression : toutes les semaines, séances ouvertes, puis retour à l'affichage normal
+  let avantImpression = null;
+  window.addEventListener("beforeprint", () => {
+    if (!plan.length) return;
+    avantImpression = [...ouverts];
+    $("plan").innerHTML = plan.map(htmlSemaine).join("");
+    document.querySelectorAll("#plan .jour").forEach(d => d.open = true);
+  });
+  window.addEventListener("afterprint", () => {
+    if (!avantImpression) return;
+    const garder = avantImpression;
+    avantImpression = null;
+    ouverts.clear();
+    garder.forEach(d => ouverts.add(d));
+    afficher();
+  });
+
+  // Natation libre : journalisée dans le même stockage que les autres séances, sans toucher au plan.
+  const dateNage = $("nage-date");
+  if (dateNage) dateNage.value = ecrireDate(new Date());
+  const fermerNage = () => { const modal = $("dialog-nage"); if (modal?.open) { if (modal.close) modal.close(); else modal.removeAttribute("open"); } };
+  $("fermer-dialog-nage")?.addEventListener("click", fermerNage);
+  $("ajouter-nage-libre")?.addEventListener("click", () => {
+    dateNage.value = ecrireDate(new Date()); $("nage-duree").value = ""; $("nage-distance").value = "";
+    const modal = $("dialog-nage"); if (modal?.showModal) modal.showModal(); else { modal?.setAttribute("open", ""); $("nage-duree").focus(); }
+  });
+  $("dialog-nage")?.addEventListener("click", e => { if (e.target === e.currentTarget) fermerNage(); });
+  afficherNagesLibres();
+  window.addEventListener("plan-data-changed", afficherNagesLibres);
+  $("form-nage-libre").addEventListener("submit", e => {
+    e.preventDefault();
+    const date = dateNage.value, duree = Number($("nage-duree").value), distance = $("nage-distance").value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(duree) || duree < 1 || duree > 1440 || (distance !== "" && (!Number.isFinite(Number(distance)) || Number(distance) < 0))) return;
+    const cle = `extra|${date}|natation|${Date.now()}`;
+    journal[cle] = { fait: true, sportLibre: "natation", dureeMinutes: duree, distanceMetres: distance === "" ? null : Number(distance) };
+    sauverJournal(); $("nage-duree").value = ""; $("nage-distance").value = ""; fermerNage(); afficherNagesLibres(); afficher();
+  });
+  $("nage-libre-liste").addEventListener("click", e => {
+    const b = e.target.closest("button[data-supprimer-nage]"); if (!b) return;
+    delete journal[b.dataset.supprimerNage]; sauverJournal(); afficherNagesLibres();
+  });
+
+  syncCalendarPreferences();
+  const calendarDetails = $("export-calendrier");
+  if (calendarDetails) {
+    try { calendarDetails.open = localStorage.getItem("multisportCalendrierReplie") === "false"; } catch { calendarDetails.open = false; }
+    calendarDetails.addEventListener("toggle", () => {
+      try { localStorage.setItem("multisportCalendrierReplie", String(!calendarDetails.open)); } catch {}
+    });
+  }
+  let calendarObjectUrl = null;
+  const zoneAbonnement = $("abonnement-calendrier-zone");
+  async function calendrierDistantDisponible() {
+    const host = String(location.hostname || "").toLowerCase();
+    if (host === "netlify.app" || host.endsWith(".netlify.app") || host === "netlify.com" || host.endsWith(".netlify.com")) return true;
+    if (typeof fetch !== "function") return false;
+    // Sonde légère d’une Function réelle : l’endpoint doit annoncer un flux iCalendar.
+    const exemple = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Multisport//Probe//FR\r\nEND:VCALENDAR\r\n";
+    const encoded = "r" + btoa(unescape(encodeURIComponent(exemple))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+    const endpoint = new URL("/calendrier.ics", location.href);
+    endpoint.searchParams.set("data", encoded);
+    for (const method of ["HEAD", "GET"]) {
+      const controller = typeof AbortController === "function" ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 4000) : null;
+      try {
+        const response = await fetch(endpoint.href, { method, cache: "no-store", credentials: "same-origin", signal: controller?.signal });
+        const prisEnCharge = response.status === 200 && /^text\/calendar(?:\s*;|$)/i.test(response.headers.get("content-type") || "");
+        if (response.body && typeof response.body.cancel === "function") response.body.cancel().catch(() => {});
+        if (prisEnCharge) return true;
+      } catch { /* Hébergement statique ou Function inaccessible. */ }
+      finally { if (timer) clearTimeout(timer); }
+    }
+    return false;
+  }
+  calendrierDistantDisponible().then(disponible => { if (zoneAbonnement) zoneAbonnement.hidden = !disponible; });
+  window.addEventListener("pagehide", () => { if (calendarObjectUrl) URL.revokeObjectURL(calendarObjectUrl); });
+  $("calendrier-periode")?.addEventListener("change", () => {
+    calendarPrefs.period = ["full", "current", "current-next"].includes($("calendrier-periode").value) ? $("calendrier-periode").value : "full";
+    window.dispatchEvent(new Event("plan-data-changed"));
+  });
+  $("calendrier-heure")?.addEventListener("change", () => {
+    calendarPrefs.time = /^([01]\d|2[0-3]):[0-5]\d$/.test($("calendrier-heure").value) ? $("calendrier-heure").value : "09:00";
+    window.dispatchEvent(new Event("plan-data-changed"));
+  });
+  $("calendrier-rappel")?.addEventListener("change", () => {
+    calendarPrefs.alarm = ["at", "30m", "1h", "veille20"].includes($("calendrier-rappel").value) ? $("calendrier-rappel").value : "at";
+    window.dispatchEvent(new Event("plan-data-changed"));
+  });
+  $("exporter-calendrier")?.addEventListener("click", async () => {
+    if (!cfg || !plan.length || !window.CalendarExport) return;
+    const now = new Date();
+    let exportPlan = genererPlan(cfg, journal, now, badSem, natSem, natJoursSem);
+    const manques = Object.values(journal).filter(v => v?.manquee === true).length;
+    if (manques && !cfg.course && exportPlan.length < 52) {
+      exportPlan = genererPlan({ ...cfg, semaines: Math.min(52, exportPlan.length + manques + 2) }, journal, now, badSem, natSem, natJoursSem);
+    }
+    reorganiserSeances(exportPlan, journal, now);
+    const text = window.CalendarExport.buildICalendar(exportPlan, journal, {
+      time: $("calendrier-heure").value || "09:00",
+      alarm: $("calendrier-rappel").value || "at",
+      period: $("calendrier-periode").value || "full"
+    }, now);
+    const blob = new Blob([text], { type: "text/calendar;charset=utf-8" });
+    const fileName = "mes-seances.ics";
+    const fallback = $("calendrier-fallback"), openLink = $("ouvrir-ics");
+    if (fallback) fallback.hidden = true;
+    if (calendarObjectUrl) { URL.revokeObjectURL(calendarObjectUrl); calendarObjectUrl = null; }
+    try {
+      const file = new File([blob], fileName, { type: "text/calendar;charset=utf-8", lastModified: Date.now() });
+      if (typeof navigator.share === "function" && typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
+        try { await navigator.share({ files: [file], title: "Mes séances d’entraînement" }); return; }
+        catch (err) { if (err && err.name === "AbortError") return; }
+      }
+    } catch { /* Partage de fichiers indisponible : lien Blob ci-dessous. */ }
+    try {
+      calendarObjectUrl = URL.createObjectURL(blob);
+      if (openLink) { openLink.href = calendarObjectUrl; openLink.download = fileName; }
+      if (fallback) fallback.hidden = false;
+      fallback?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    } catch {
+      if (fallback) {
+        fallback.hidden = false;
+        const p = fallback.querySelector("p");
+        if (p) p.textContent = "Impossible de préparer le fichier localement. Réessaie l’export ou contacte l’assistance.";
+        if (openLink) openLink.hidden = true;
+      }
+    }
+  });
+  $("abonner-calendrier")?.addEventListener("click", async () => {
+    const message = $("calendrier-abonnement-message");
+    if (!cfg || !plan.length || !window.CalendarExport) return;
+    const now = new Date();
+    let exportPlan = genererPlan(cfg, journal, now, badSem, natSem, natJoursSem);
+    const manques = Object.values(journal).filter(v => v?.manquee === true).length;
+    if (manques && !cfg.course && exportPlan.length < 52) {
+      exportPlan = genererPlan({ ...cfg, semaines: Math.min(52, exportPlan.length + manques + 2) }, journal, now, badSem, natSem, natJoursSem);
+    }
+    reorganiserSeances(exportPlan, journal, now);
+    const text = window.CalendarExport.buildICalendar(exportPlan, journal, {
+      time: $("calendrier-heure").value || "09:00",
+      alarm: $("calendrier-rappel").value || "at",
+      period: $("calendrier-periode").value || "full"
+    }, now);
+    const bytes = new TextEncoder().encode(text);
+    let data;
+    // gzip réduit souvent le contenu .ics ; garder le format brut si CompressionStream n'existe pas.
+    if (typeof CompressionStream === "function") {
+      try {
+        const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream("gzip"));
+        const compressed = new Uint8Array(await new Response(stream).arrayBuffer());
+        let binary = "";
+        for (let i = 0; i < compressed.length; i++) binary += String.fromCharCode(compressed[i]);
+        data = "g" + btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+      } catch { /* Compression non prise en charge par ce navigateur. */ }
+    }
+    if (!data) {
+      let binary = "";
+      for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+      data = "r" + btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+    }
+    const url = `webcal://${location.host}/calendrier.ics?data=${data}`; // webcal correspond au transport HTTPS sécurisé.
+    if (url.length > 2000) {
+      if (message) {
+        message.textContent = `Le lien d’abonnement fait ${url.length} caractères, au-delà de la limite de prudence (~2 000). Utilisez l’export fichier .ics ci-dessous comme solution de secours.`;
+        message.hidden = false;
+      }
+      const fallback = $("calendrier-fallback"), openLink = $("ouvrir-ics");
+      if (calendarObjectUrl) URL.revokeObjectURL(calendarObjectUrl);
+      calendarObjectUrl = URL.createObjectURL(new Blob([text], { type: "text/calendar;charset=utf-8" }));
+      if (openLink) openLink.href = calendarObjectUrl;
+      if (fallback) fallback.hidden = false;
+      fallback?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      return;
+    }
+    if (message) {
+      message.textContent = "Ouverture de l’abonnement Calendrier en lecture seule. Le lien contient le plan actuel ; les changements futurs du profil ne sont pas synchronisés automatiquement.";
+      message.hidden = false;
+    }
+    window.location.href = url;
+  });
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("./sw.js").catch(err => console.warn("Échec SW :", err));
+  }
+});
